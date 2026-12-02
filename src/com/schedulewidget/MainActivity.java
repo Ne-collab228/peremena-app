@@ -1,0 +1,799 @@
+package com.schedulewidget;
+
+import android.animation.ObjectAnimator;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.TimePickerDialog;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.graphics.Paint;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.ArrayAdapter;
+import android.widget.AutoCompleteTextView;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.RemoteViews;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+public class MainActivity extends Activity {
+    int tab;                       // 0 — расписание, 1 — настройки
+    int sel;                       // выбранный день 0..5 (пн..сб)
+    LinearLayout head, chips, list;
+    TextView tabSched, tabSet;
+    TextView hLabel, hMain, hSub, hTimer, hCap;
+    ProgressBar hBar;
+    FrameLayout pvBox;
+    View pvView;
+    String pvSig = "";
+    boolean lastLunch;
+    ObjectAnimator pulse, headPulse;
+    final Handler handler = new Handler(Looper.getMainLooper());
+    final Runnable tick = new Runnable() {
+        @Override public void run() { updateHeader(); handler.postDelayed(this, 1000); }
+    };
+
+    @Override protected void onCreate(Bundle b) {
+        Ui.init(this);
+        super.onCreate(b);
+        Schedule.prune(this);
+        sel = Math.min(5, Schedule.dowOf(Calendar.getInstance()));
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Ui.BG);
+
+        // ----- шапка -----
+        head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.VERTICAL);
+        head.setBackgroundResource(R.drawable.bg_head);
+        head.setPadding(Ui.dp(this, 20), Ui.dp(this, 40), Ui.dp(this, 20), Ui.dp(this, 20));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(Ui.text(this, "Перемена", 24, 0xFFFFFFFF, true), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView wid = Ui.pill(this, "＋ Виджет", 0x33FFFFFF, 0xFFFFFFFF);
+        wid.setOnClickListener(v -> addWidget());
+        top.addView(wid);
+        TextView moon = Ui.pill(this, Ui.dark ? "🌙" : "☀", 0x33FFFFFF, 0xFFFFFFFF);
+        moon.setOnClickListener(v -> {
+            int m = (Ui.mode(this) + 1) % 3;
+            Ui.setMode(this, m);
+            Toast.makeText(this, "Тема: " + (m == 0 ? "как в системе" : m == 1 ? "светлая" : "тёмная"), Toast.LENGTH_SHORT).show();
+            recreate();
+        });
+        top.addView(moon, Ui.margins(this, Ui.lp(-2, -2), 8, 0, 0, 0));
+        head.addView(top);
+
+        hLabel = Ui.text(this, "", 11, 0xB3FFFFFF, true);
+        head.addView(hLabel, Ui.margins(this, Ui.lp(-2, -2), 0, 18, 0, 0));
+
+        LinearLayout mid = new LinearLayout(this);
+        mid.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        hMain = Ui.text(this, "", 20, 0xFFFFFFFF, true);
+        hSub = Ui.text(this, "", 13, 0xD9FFFFFF, false);
+        left.addView(hMain);
+        left.addView(hSub);
+        mid.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.CENTER_HORIZONTAL);
+        hTimer = Ui.text(this, "", 30, 0xFFFFFFFF, true);
+        hCap = Ui.text(this, "", 11, 0xB3FFFFFF, false);
+        right.addView(hTimer);
+        right.addView(hCap);
+        mid.addView(right);
+        head.addView(mid, Ui.margins(this, Ui.lp(-1, -2), 0, 4, 0, 0));
+
+        hBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        hBar.setMax(100);
+        hBar.setProgressDrawable(getDrawable(R.drawable.bar));
+        head.addView(hBar, Ui.margins(this, Ui.lp(-1, Ui.dp(this, 4)), 0, 12, 0, 0));
+        root.addView(head);
+
+        // ----- вкладки -----
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), 0);
+        tabSched = Ui.pill(this, "📅 Расписание", Ui.ACCENT, 0xFFFFFFFF);
+        tabSet = Ui.pill(this, "⚙ Настройки", Ui.CARD, Ui.MUTED);
+        tabSched.setOnClickListener(v -> { tab = 0; render(); });
+        tabSet.setOnClickListener(v -> { tab = 1; render(); });
+        tabs.addView(tabSched, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 0, 0, 4, 0));
+        tabs.addView(tabSet, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 4, 0, 0, 0));
+        root.addView(tabs);
+
+        // ----- выбор дня (только на вкладке расписания) -----
+        chips = new LinearLayout(this);
+        chips.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 4));
+        root.addView(chips);
+
+        // ----- содержимое -----
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 24));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(list);
+        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(root);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        render();
+        handler.post(tick);
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        handler.removeCallbacks(tick);
+        stopPulse();
+    }
+
+    void stopPulse() {
+        if (pulse != null) { pulse.cancel(); pulse = null; }
+    }
+
+    void addWidget() {
+        AppWidgetManager m = AppWidgetManager.getInstance(this);
+        if (Build.VERSION.SDK_INT >= 26 && m.isRequestPinAppWidgetSupported())
+            m.requestPinAppWidget(new ComponentName(this, ScheduleWidget.class), null, null);
+        else Toast.makeText(this, "Удерживайте пустое место на рабочем столе → Виджеты → Расписание уроков", Toast.LENGTH_LONG).show();
+    }
+
+    static String fmt(long sec) {
+        long h = sec / 3600, m = (sec % 3600) / 60, ss = sec % 60;
+        if (h >= 24) return (h / 24) + " д " + (h % 24) + " ч";
+        return h > 0 ? String.format("%d:%02d:%02d", h, m, ss) : String.format("%02d:%02d", m, ss);
+    }
+
+    // ---------- шапка: статус и таймер ----------
+    void updateHeader() {
+        long now = System.currentTimeMillis();
+        Schedule.State s = Schedule.compute(this, now);
+        hLabel.setText(s.label);
+        hMain.setText(s.main);
+        hSub.setText(s.sub);
+        hCap.setText(s.cap);
+        String tm = s.empty ? "" : fmt(Math.max(0, (s.target - now + 999) / 1000));
+        hTimer.setText(tm);
+
+        if (s.lunch != lastLunch) {            // ОБЕД: шапка вспыхивает
+            lastLunch = s.lunch;
+            head.setBackgroundResource(s.lunch ? R.drawable.bg_fire_head : R.drawable.bg_head);
+            hMain.setTextSize(s.lunch ? 38 : 20);
+            if (headPulse != null) { headPulse.cancel(); headPulse = null; hMain.setScaleX(1f); hMain.setScaleY(1f); }
+            if (s.lunch) {
+                hMain.setPivotX(0);
+                headPulse = ObjectAnimator.ofPropertyValuesHolder(hMain,
+                        android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 1.08f),
+                        android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 1.08f));
+                headPulse.setDuration(450);
+                headPulse.setRepeatCount(ObjectAnimator.INFINITE);
+                headPulse.setRepeatMode(ObjectAnimator.REVERSE);
+                headPulse.start();
+            }
+        }
+
+        if (pvBox != null) {
+            WStyle ws = WStyle.get(this);
+            String sig = s.label + "|" + s.main + "|" + s.sub + "|" + s.cap + "|" + ws.c1 + "," + ws.c2 + "," + ws.alpha + "," + ws.scale;
+            if (!sig.equals(pvSig)) {
+                pvSig = sig;
+                RemoteViews rv = ScheduleWidget.build(this, 0, now, s);
+                if (pvView == null) {
+                    pvView = rv.apply(this, pvBox);
+                    pvBox.addView(pvView, new FrameLayout.LayoutParams(-1, -1));
+                } else rv.reapply(this, pvView);
+            }
+        }
+        hBar.setVisibility(s.progress >= 0 ? View.VISIBLE : View.INVISIBLE);
+        hBar.setProgress(Math.max(0, s.progress));
+    }
+
+    // ---------- общий рендер ----------
+    void render() {
+        stopPulse();
+        tabSched.setBackground(Ui.round(this, tab == 0 ? Ui.ACCENT : Ui.CARD, 18));
+        tabSched.setTextColor(tab == 0 ? 0xFFFFFFFF : Ui.MUTED);
+        tabSet.setBackground(Ui.round(this, tab == 1 ? Ui.ACCENT : Ui.CARD, 18));
+        tabSet.setTextColor(tab == 1 ? 0xFFFFFFFF : Ui.MUTED);
+        chips.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
+        list.removeAllViews();
+        pvBox = null;
+        pvView = null;
+        pvSig = "";
+        if (tab == 0) renderDay(); else renderSettings();
+        updateHeader();
+    }
+
+    // ==================== ВКЛАДКА «РАСПИСАНИЕ» ====================
+    void buildChips() {
+        int todayDow = Schedule.dowOf(Calendar.getInstance());
+        chips.removeAllViews();
+        for (int d = 0; d < 6; d++) {
+            final int day = d;
+            boolean on = d == sel;
+            LinearLayout chip = new LinearLayout(this);
+            chip.setOrientation(LinearLayout.VERTICAL);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+            chip.setBackground(Ui.round(this, on ? Ui.ACCENT : Ui.CARD, 14));
+            TextView a = Ui.text(this, Schedule.DAY_SHORT[d], 13, on ? 0xFFFFFFFF : Ui.TEXT, true);
+            TextView n = Ui.text(this, "" + Schedule.nextDate(d).get(Calendar.DAY_OF_MONTH), 11,
+                    on ? 0xCCFFFFFF : Ui.MUTED, d == todayDow);
+            a.setGravity(Gravity.CENTER);
+            n.setGravity(Gravity.CENTER);
+            chip.addView(a);
+            chip.addView(n);
+            chip.setOnClickListener(v -> { sel = day; render(); });
+            chips.addView(chip, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 3, 0, 3, 0));
+        }
+    }
+
+    void renderDay() {
+        buildChips();
+        final Calendar date = Schedule.nextDate(sel);
+        final int[][] t = Schedule.timesFor(this, date);
+        Calendar nowC = Calendar.getInstance();
+        boolean isToday = Schedule.dowOf(nowC) == sel;
+        int minNow = Schedule.minOf(nowC);
+
+        TextView title = Ui.text(this, Schedule.DAY_FULL[sel] + " · " + Schedule.dateLabel(date)
+                + (Schedule.hasTimesOverride(this, date) ? " · звонки изменены" : ""), 14, Ui.MUTED, true);
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView special = Ui.pill(this, "Особый день…", Ui.CARD_RUN, Ui.ACCENT_TEXT);
+        special.setOnClickListener(v -> specialDay());
+        titleRow.addView(special);
+        list.addView(titleRow, Ui.margins(this, Ui.lp(-1, -2), 6, 6, 0, 8));
+
+        String vacName = Schedule.vacationAt(this, date);
+        if (vacName != null) {
+            TextView vb = Ui.text(this, "🏖 " + vacName + " — в этот день уроков нет", 13, 0xFFE07B00, true);
+            vb.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+            vb.setBackground(Ui.round(this, Ui.CARD, 12));
+            list.addView(vb, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 8));
+        }
+
+        // какие слоты показывать: действующие уроки и отменённые на эту дату
+        List<Integer> slots = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            String eff = Schedule.effective(this, date, i);
+            if (!eff.isEmpty() || (Schedule.hasOverride(this, date, i) && !Schedule.baseName(this, sel, i).isEmpty())) slots.add(i);
+        }
+        Collections.sort(slots, (x, y) -> t[x][0] != t[y][0] ? Integer.compare(t[x][0], t[y][0]) : Integer.compare(x, y));
+
+        int prevEnd = -1;
+        for (final int num : slots) {
+            String base = Schedule.baseName(this, sel, num);
+            String eff = Schedule.effective(this, date, num);
+            boolean ov = Schedule.hasOverride(this, date, num);
+            boolean has = !eff.isEmpty();
+            boolean running = isToday && has && minNow >= t[num][0] && minNow < t[num][1];
+
+            if (has) {
+                if (prevEnd >= 0 && t[num][0] - prevEnd >= Schedule.LUNCH_MIN)
+                    addLunchBanner(prevEnd, t[num][0], isToday && minNow >= prevEnd && minNow < t[num][0]);
+                prevEnd = t[num][1];
+            }
+
+            String nm, tag = null;
+            int tagColor = Ui.MUTED, nameColor = Ui.TEXT;
+            boolean strike = false;
+            if (ov && !has) {
+                nm = base; strike = true;
+                tag = "Отменён " + Schedule.dateLabel(date); tagColor = 0xFFD64545; nameColor = Ui.MUTED;
+            } else if (ov) {
+                nm = eff;
+                tag = "Замена на " + Schedule.dateLabel(date) + (base.isEmpty() ? "" : " · вместо: " + base);
+                tagColor = 0xFFE07B00;
+            } else nm = eff;
+            if (running) { tag = "Идёт сейчас"; tagColor = Ui.ACCENT_TEXT; }
+
+            LinearLayout card = new LinearLayout(this);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+            card.setBackground(Ui.round(this, running ? Ui.CARD_RUN : Ui.CARD, 16));
+            card.setElevation(Ui.dp(this, 1));
+
+            LinearLayout badge = new LinearLayout(this);
+            badge.setOrientation(LinearLayout.VERTICAL);
+            badge.setGravity(Gravity.CENTER);
+            badge.setBackground(Ui.round(this, has ? Ui.ACCENT : Ui.BADGE_OFF, 12));
+            TextView bs = Ui.text(this, Schedule.hm(t[num][0]), 16, has ? 0xFFFFFFFF : Ui.MUTED, true);
+            TextView be = Ui.text(this, Schedule.hm(t[num][1]), 11, has ? 0xCCFFFFFF : Ui.MUTED, false);
+            bs.setGravity(Gravity.CENTER);
+            be.setGravity(Gravity.CENTER);
+            badge.addView(bs);
+            badge.addView(be);
+            card.addView(badge, new LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 52)));
+
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView tn = Ui.text(this, nm, 17, nameColor, true);
+            if (strike) tn.setPaintFlags(tn.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+            col.addView(tn);
+            String rm = has ? Schedule.room(this, eff) : "";
+            int len = t[num][1] - t[num][0];
+            col.addView(Ui.text(this, len + " мин" + (rm.isEmpty() ? "" : " · каб. " + rm), 12, Ui.MUTED, false));
+            if (tag != null) col.addView(Ui.text(this, tag, 12, tagColor, true));
+            card.addView(col, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 12, 0, 8, 0));
+            card.addView(Ui.text(this, "✎", 20, Ui.MUTED, false));
+
+            card.setOnClickListener(v -> editLesson(sel, num));
+            list.addView(card, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 8));
+        }
+
+        if (slots.isEmpty() && vacName == null)
+            list.addView(Ui.text(this, "В этот день пока нет уроков", 14, Ui.MUTED, false), Ui.margins(this, Ui.lp(-2, -2), 6, 6, 0, 8));
+
+        TextView add = Ui.pill(this, "＋ Добавить урок", Ui.ACCENT, 0xFFFFFFFF);
+        add.setOnClickListener(v -> editLesson(sel, -1));
+        list.addView(add, Ui.margins(this, Ui.lp(-1, -2), 0, 6, 0, 0));
+    }
+
+    /** ОБЕД: огромная огненная плашка между уроками. */
+    void addLunchBanner(int from, int to, boolean now) {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setGravity(Gravity.CENTER);
+        b.setBackgroundResource(R.drawable.bg_fire);
+        b.setPadding(Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16));
+        b.setElevation(Ui.dp(this, 4));
+        TextView big = Ui.text(this, "🍽 ОБЕД!!! 🍽", 34, 0xFFFFFFFF, true);
+        big.setGravity(Gravity.CENTER);
+        big.setShadowLayer(8, 0, 3, 0x88000000);
+        TextView sub = Ui.text(this, (now ? "СЕЙЧАС! " : "") + Schedule.hm(from) + " – " + Schedule.hm(to)
+                + " · " + (to - from) + " МИНУТ ПРАЗДНИКА", 13, 0xFFFFFFFF, true);
+        sub.setGravity(Gravity.CENTER);
+        b.addView(big);
+        b.addView(sub);
+        list.addView(b, Ui.margins(this, Ui.lp(-1, -2), 0, 2, 0, 10));
+        if (now) {
+            pulse = ObjectAnimator.ofPropertyValuesHolder(b,
+                    android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 1.04f),
+                    android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 1.06f));
+            pulse.setDuration(500);
+            pulse.setRepeatCount(ObjectAnimator.INFINITE);
+            pulse.setRepeatMode(ObjectAnimator.REVERSE);
+            pulse.start();
+        }
+    }
+
+    // ==================== ВКЛАДКА «НАСТРОЙКИ» ====================
+    void renderSettings() {
+        addPreview();
+        addNotifySettings();
+        addTools();
+    }
+
+    void addSection(String s) {
+        list.addView(Ui.text(this, s, 14, Ui.MUTED, true), Ui.margins(this, Ui.lp(-2, -2), 6, 14, 0, 8));
+    }
+
+    LinearLayout card() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        card.setBackground(Ui.round(this, Ui.CARD, 16));
+        return card;
+    }
+
+    // ---------- виджет: превью и оформление ----------
+    void addPreview() {
+        addSection("Виджет 3×1 — так он выглядит");
+        pvBox = new FrameLayout(this);
+        list.addView(pvBox, Ui.margins(this, Ui.lp(-1, Ui.dp(this, 78)), 0, 0, 0, 10));
+
+        final WStyle ws = WStyle.get(this);
+        LinearLayout tiles = new LinearLayout(this);
+        for (int i = 0; i < WStyle.NAMES.length; i++) {
+            final int th = i;
+            boolean on = ws.theme == i;
+            TextView d = Ui.text(this, on ? "✓" : (i == WStyle.CUSTOM ? "🎨" : ""), 16, 0xFFFFFFFF, true);
+            d.setGravity(Gravity.CENTER);
+            int c1 = i == WStyle.CUSTOM ? (ws.theme == WStyle.CUSTOM ? ws.c1 : WStyle.sp(this).getInt("c1", 0xFF667788)) : WStyle.PRESETS[i][0];
+            int c2 = i == WStyle.CUSTOM ? (ws.theme == WStyle.CUSTOM ? ws.c2 : WStyle.sp(this).getInt("c2", 0xFF334455)) : WStyle.PRESETS[i][1];
+            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{c1, c2});
+            g.setCornerRadius(Ui.dp(this, 12));
+            d.setBackground(g);
+            d.setAlpha(on ? 1f : 0.6f);
+            d.setOnClickListener(x -> {
+                if (th == WStyle.CUSTOM) { customColors(); return; }
+                WStyle.putTheme(this, th);
+                ScheduleWidget.updateAll(this);
+                render();
+            });
+            tiles.addView(d, Ui.margins(this, new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1), 0, 0, 6, 0));
+        }
+        list.addView(tiles, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 6));
+
+        slider("Прозрачность фона", 30, 100, ws.alpha, "%", v -> WStyle.putAlpha(this, v));
+        slider("Размер текста", 80, 130, ws.scale, "%", v -> WStyle.putScale(this, v));
+    }
+
+    void slider(final String label, final int min, int max, int val, final String unit, final java.util.function.IntConsumer save) {
+        final TextView tv = Ui.text(this, label + " · " + val + unit, 13, Ui.MUTED, true);
+        list.addView(tv, Ui.margins(this, Ui.lp(-2, -2), 6, 6, 0, 0));
+        SeekBar sb = new SeekBar(this);
+        sb.setMax(max - min);
+        sb.setProgress(val - min);
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int p, boolean user) { tv.setText(label + " · " + (p + min) + unit); }
+            @Override public void onStartTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) {
+                save.accept(b.getProgress() + min);
+                ScheduleWidget.updateAll(MainActivity.this);
+                pvSig = "";
+                updateHeader();
+            }
+        });
+        list.addView(sb, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 4));
+    }
+
+    void customColors() {
+        WStyle ws = WStyle.get(this);
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(Ui.dp(this, 24), Ui.dp(this, 8), Ui.dp(this, 24), 0);
+        final EditText e1 = new EditText(this), e2 = new EditText(this);
+        e1.setHint("Цвет сверху-слева, например #1E3C72");
+        e2.setHint("Цвет снизу-справа, например #2A5298");
+        e1.setText(String.format("#%06X", 0xFFFFFF & ws.c1));
+        e2.setText(String.format("#%06X", 0xFFFFFF & ws.c2));
+        e1.setSingleLine();
+        e2.setSingleLine();
+        v.addView(e1);
+        v.addView(e2);
+        new AlertDialog.Builder(this, Ui.dialogTheme())
+                .setTitle("Свои цвета виджета")
+                .setView(v)
+                .setPositiveButton("Применить", (d, w) -> {
+                    WStyle.putCustom(this, WStyle.parseHex(e1.getText().toString(), 0xFF1E3C72),
+                            WStyle.parseHex(e2.getText().toString(), 0xFF2A5298));
+                    ScheduleWidget.updateAll(this);
+                    render();
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    // ---------- напоминания ----------
+    void addNotifySettings() {
+        addSection("Напоминания");
+        LinearLayout card = card();
+        card.addView(Ui.text(this, "Напомнить перед уроком", 15, Ui.TEXT, true));
+        LinearLayout row = new LinearLayout(this);
+        final int cur = Notifier.remindMin(this);
+        for (final int o : new int[]{0, 3, 5, 10}) {
+            TextView p = Ui.pill(this, o == 0 ? "Выкл" : o + " мин", o == cur ? Ui.ACCENT : Ui.CARD_RUN, o == cur ? 0xFFFFFFFF : Ui.ACCENT_TEXT);
+            p.setOnClickListener(v -> {
+                Notifier.ui(this).edit().putInt("remind", o).apply();
+                askNotifyPermission();
+                ScheduleWidget.updateAll(this);
+                render();
+            });
+            row.addView(p, Ui.margins(this, Ui.lp(-2, -2), 0, 0, 8, 0));
+        }
+        card.addView(row, Ui.margins(this, Ui.lp(-2, -2), 0, 8, 0, 8));
+
+        final android.widget.Switch lunch = new android.widget.Switch(this);
+        lunch.setText("🍽 Объявлять ОБЕД уведомлением");
+        lunch.setTextColor(Ui.TEXT);
+        lunch.setChecked(Notifier.lunchOn(this));
+        lunch.setOnCheckedChangeListener((b, on) -> {
+            Notifier.ui(this).edit().putBoolean("lunch_on", on).apply();
+            if (on) askNotifyPermission();
+            ScheduleWidget.updateAll(this);
+        });
+        card.addView(lunch, Ui.margins(this, Ui.lp(-1, -2), 0, 4, 0, 8));
+
+        final android.widget.Switch sw = new android.widget.Switch(this);
+        sw.setText("Не беспокоить на уроках");
+        sw.setTextColor(Ui.TEXT);
+        sw.setChecked(Notifier.dndOn(this));
+        sw.setOnCheckedChangeListener((b, on) -> {
+            Notifier.ui(this).edit().putBoolean("dnd", on).apply();
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (on && !nm.isNotificationPolicyAccessGranted()) {
+                Toast.makeText(this, "Найдите в списке «Перемена» и разрешите доступ, затем вернитесь", Toast.LENGTH_LONG).show();
+                startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
+            }
+            ScheduleWidget.updateAll(this);
+        });
+        card.addView(sw);
+        card.addView(Ui.text(this, "На время урока включается режим «Только важные», после урока возвращается прежний.", 11, Ui.MUTED, false));
+        list.addView(card);
+    }
+
+    void askNotifyPermission() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1);
+    }
+
+    // ---------- инструменты расписания ----------
+    void addTools() {
+        addSection("Расписание");
+        LinearLayout card = card();
+        TextView bells = Ui.pill(this, "🔔 Звонки: длительность всех уроков", Ui.CARD_RUN, Ui.ACCENT_TEXT);
+        bells.setOnClickListener(v -> startActivity(new Intent(this, TimesActivity.class).putExtra("dow", sel)));
+        card.addView(bells, Ui.lp(-1, -2));
+        TextView vac = Ui.pill(this, "🏖 Выходные и каникулы", Ui.CARD_RUN, Ui.ACCENT_TEXT);
+        vac.setOnClickListener(v -> vacationList());
+        card.addView(vac, Ui.margins(this, Ui.lp(-1, -2), 0, 8, 0, 0));
+        card.addView(Ui.text(this, "Время конкретного урока меняется на вкладке «Расписание»: нажмите на урок и задайте начало и конец.", 11, Ui.MUTED, false),
+                Ui.margins(this, Ui.lp(-2, -2), 0, 10, 0, 0));
+        list.addView(card);
+    }
+
+    // ---------- особый день: сокращённый / выходной / каникулы ----------
+    void specialDay() {
+        final Calendar date = Schedule.nextDate(sel);
+        final String dl = Schedule.dateLabel(date);
+        String[] items = {"Сокращённый день (" + dl + ")", "Выходной или каникулы (период)…",
+                "Мои выходные и каникулы…", "Сбросить все замены на " + dl};
+        new AlertDialog.Builder(this, Ui.dialogTheme())
+                .setTitle(Schedule.DAY_FULL[sel] + ", " + dl)
+                .setItems(items, (d, which) -> {
+                    if (which == 0) shortDay(date);
+                    else if (which == 1) vacationDialog(date);
+                    else if (which == 2) vacationList();
+                    else { Schedule.clearDay(this, date); changed(); }
+                }).show();
+    }
+
+    void shortDay(final Calendar date) {
+        final List<Schedule.Lesson> ls = Schedule.forDate(this, date);
+        if (ls.isEmpty()) { Toast.makeText(this, "В этот день нет уроков", Toast.LENGTH_SHORT).show(); return; }
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(Ui.dp(this, 24), Ui.dp(this, 8), Ui.dp(this, 24), 0);
+        final EditText n = num("Сколько уроков оставить (из " + ls.size() + ")", "" + ls.size());
+        final EditText dur = num("Длительность урока, мин", "30");
+        final EditText brk = num("Перемена, мин", "10");
+        v.addView(n);
+        v.addView(dur);
+        v.addView(brk);
+        new AlertDialog.Builder(this, Ui.dialogTheme())
+                .setTitle("Сокращённый день · " + Schedule.dateLabel(date))
+                .setMessage("Только на эту дату. Начало — как у первого урока, лишние уроки отменятся.")
+                .setView(v)
+                .setPositiveButton("Применить", (d, w) -> {
+                    try {
+                        int keep = Math.max(1, Math.min(ls.size(), Integer.parseInt(n.getText().toString().trim())));
+                        int du = Integer.parseInt(dur.getText().toString().trim());
+                        int br = Integer.parseInt(brk.getText().toString().trim());
+                        if (du < 5 || du > 120 || br < 0) throw new Exception();
+                        int[][] t = Schedule.timesFor(this, date);
+                        int at = ls.get(0).start;
+                        for (int k = 0; k < ls.size(); k++) {
+                            Schedule.Lesson l = ls.get(k);
+                            if (k < keep) { t[l.num][0] = at; t[l.num][1] = at + du; at += du + br; }
+                            else Schedule.setOverride(this, date, l.num, "");
+                        }
+                        Schedule.setTimesOverride(this, date, t);
+                        changed();
+                    } catch (Exception e) {
+                        Toast.makeText(this, "Проверьте числа", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    EditText num(String hint, String val) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setText(val);
+        e.setSingleLine();
+        e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        return e;
+    }
+
+    void vacationDialog(Calendar date) {
+        final Calendar[] r = {(Calendar) date.clone(), (Calendar) date.clone()};
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(Ui.dp(this, 24), Ui.dp(this, 8), Ui.dp(this, 24), 0);
+        final EditText name = new EditText(this);
+        name.setHint("Название (Каникулы, Выходной…)");
+        name.setText("Каникулы");
+        name.setSingleLine();
+        v.addView(name);
+        final TextView from = Ui.pill(this, "", Ui.CARD_RUN, Ui.ACCENT_TEXT);
+        final TextView to = Ui.pill(this, "", Ui.CARD_RUN, Ui.ACCENT_TEXT);
+        final Runnable refresh = () -> {
+            from.setText("С: " + Schedule.dateLabel(r[0]));
+            to.setText("По: " + Schedule.dateLabel(r[1]));
+        };
+        refresh.run();
+        from.setOnClickListener(x -> new android.app.DatePickerDialog(this, (dp, y, m, d) -> {
+            r[0].set(y, m, d);
+            if (r[1].before(r[0])) r[1] = (Calendar) r[0].clone();
+            refresh.run();
+        }, r[0].get(Calendar.YEAR), r[0].get(Calendar.MONTH), r[0].get(Calendar.DAY_OF_MONTH)).show());
+        to.setOnClickListener(x -> new android.app.DatePickerDialog(this, (dp, y, m, d) -> {
+            r[1].set(y, m, d);
+            refresh.run();
+        }, r[1].get(Calendar.YEAR), r[1].get(Calendar.MONTH), r[1].get(Calendar.DAY_OF_MONTH)).show());
+        v.addView(from, Ui.margins(this, Ui.lp(-1, -2), 0, 12, 0, 0));
+        v.addView(to, Ui.margins(this, Ui.lp(-1, -2), 0, 8, 0, 0));
+        new AlertDialog.Builder(this, Ui.dialogTheme())
+                .setTitle("Дни без уроков")
+                .setView(v)
+                .setPositiveButton("Сохранить", (d, w) -> {
+                    Schedule.addVacation(this, r[0], r[1], name.getText().toString().trim());
+                    changed();
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    void vacationList() {
+        final List<Schedule.Vac> l = Schedule.vacations(this);
+        AlertDialog.Builder b = new AlertDialog.Builder(this, Ui.dialogTheme())
+                .setPositiveButton("＋ Добавить", (d, w) -> vacationDialog(Calendar.getInstance()))
+                .setNegativeButton("Закрыть", null);
+        if (l.isEmpty()) b.setTitle("Выходные и каникулы").setMessage("Пока ничего нет.");
+        else {
+            String[] items = new String[l.size()];
+            for (int i = 0; i < items.length; i++) {
+                Schedule.Vac v = l.get(i);
+                items[i] = v.name + " · " + Schedule.dkeyLabel(v.start) + (v.end != v.start ? " – " + Schedule.dkeyLabel(v.end) : "");
+            }
+            b.setTitle("Нажмите, чтобы удалить").setItems(items, (d, which) -> { Schedule.removeVacation(this, which); changed(); });
+        }
+        b.show();
+    }
+
+    // ---------- редактирование урока: название, кабинет, ВРЕМЯ ----------
+    void editLesson(final int dow, final int slotIn) {
+        final Calendar date = Schedule.nextDate(dow);
+        final int[][] tt = Schedule.timesFor(this, date);
+        int slot = slotIn;
+        if (slot < 0) {                      // новый урок — берём свободную ячейку
+            for (int i = 0; i < 8; i++)
+                if (Schedule.effective(this, date, i).isEmpty() && !Schedule.hasOverride(this, date, i)) { slot = i; break; }
+            if (slot < 0) { Toast.makeText(this, "Больше 8 уроков в день не помещается", Toast.LENGTH_SHORT).show(); return; }
+        }
+        final int num = slot;
+        final boolean isNew = slotIn < 0;
+        final String base = Schedule.baseName(this, dow, num);
+        final String eff = Schedule.effective(this, date, num);
+        final boolean ov = Schedule.hasOverride(this, date, num);
+        final String dl = Schedule.dateLabel(date);
+
+        final int[] tm = {tt[num][0], tt[num][1]};
+        if (isNew) {                         // по умолчанию — сразу после последнего урока
+            int last = -1;
+            for (int i = 0; i < 8; i++) if (!Schedule.effective(this, date, i).isEmpty()) last = Math.max(last, tt[i][1]);
+            if (last >= 0 && last + 10 < 23 * 60) { tm[0] = last + 10; tm[1] = tm[0] + 40; }
+        }
+
+        Set<String> names = new LinkedHashSet<>();
+        for (String[] row : Schedule.base(this)) for (String s : row) if (!s.isEmpty()) names.add(s);
+        for (String s : new String[]{"Математика", "Русский язык", "Литература", "Английский язык", "История", "Физкультура",
+                "Биология", "География", "Физика", "Химия", "Информатика", "Обществознание", "Труд", "ИЗО", "Музыка", "РОВ", "Классный час"})
+            names.add(s);
+
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(Ui.dp(this, 24), Ui.dp(this, 8), Ui.dp(this, 24), 0);
+
+        final AutoCompleteTextView et = new AutoCompleteTextView(this);
+        et.setHint("Название урока");
+        et.setText(eff);
+        et.setSingleLine();
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        et.setThreshold(1);
+        et.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_dropdown_item_1line, new ArrayList<>(names)));
+        et.setSelection(et.getText().length());
+        v.addView(et);
+        final EditText roomEt = new EditText(this);
+        roomEt.setHint("Кабинет (для этого предмета)");
+        roomEt.setSingleLine();
+        roomEt.setText(Schedule.room(this, eff));
+        v.addView(roomEt);
+        et.setOnItemClickListener((par, view, pos, id) -> roomEt.setText(Schedule.room(this, et.getText().toString())));
+
+        // --- во сколько начинается и заканчивается ---
+        final TextView stP = Ui.pill(this, "", Ui.CARD_RUN, Ui.ACCENT_TEXT);
+        final TextView enP = Ui.pill(this, "", Ui.CARD_RUN, Ui.ACCENT_TEXT);
+        final Runnable ref = () -> {
+            stP.setText("Начало  " + Schedule.hm(tm[0]));
+            enP.setText("Конец  " + Schedule.hm(tm[1]));
+        };
+        ref.run();
+        stP.setOnClickListener(x -> new TimePickerDialog(this, (tp, h, m) -> {
+            int len = Math.max(5, tm[1] - tm[0]);          // при сдвиге начала длительность сохраняем
+            tm[0] = h * 60 + m;
+            tm[1] = Math.min(24 * 60 - 1, tm[0] + len);
+            ref.run();
+        }, tm[0] / 60, tm[0] % 60, true).show());
+        enP.setOnClickListener(x -> new TimePickerDialog(this, (tp, h, m) -> {
+            tm[1] = h * 60 + m;
+            ref.run();
+        }, Math.min(23, tm[1] / 60), tm[1] % 60, true).show());
+        LinearLayout timeRow = new LinearLayout(this);
+        timeRow.addView(stP, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 0, 0, 4, 0));
+        timeRow.addView(enP, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 4, 0, 0, 0));
+        v.addView(timeRow, Ui.margins(this, Ui.lp(-1, -2), 0, 12, 0, 0));
+
+        final RadioGroup rg = new RadioGroup(this);
+        final RadioButton always = new RadioButton(this);
+        always.setText("Навсегда (каждый " + Schedule.DAY_ACC[dow] + ")");
+        final RadioButton once = new RadioButton(this);
+        once.setText("Только " + dl + " (на один день)");
+        always.setId(View.generateViewId());
+        once.setId(View.generateViewId());
+        rg.addView(always);
+        rg.addView(once);
+        rg.check(ov ? once.getId() : always.getId());
+        v.addView(rg, Ui.margins(this, Ui.lp(-1, -2), 0, 10, 0, 0));
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this, Ui.dialogTheme())
+                .setTitle(isNew ? "Новый урок · " + Schedule.DAY_FULL[dow] : "Изменить урок")
+                .setView(v)
+                .setPositiveButton("Сохранить", (d, w) -> {
+                    String nm = et.getText().toString().trim();
+                    if (nm.isEmpty() && isNew) { Toast.makeText(this, "Введите название урока", Toast.LENGTH_SHORT).show(); return; }
+                    if (tm[1] <= tm[0]) { Toast.makeText(this, "Конец должен быть позже начала", Toast.LENGTH_SHORT).show(); return; }
+                    Schedule.setRoom(this, nm, roomEt.getText().toString().trim());
+                    if (once.isChecked()) {
+                        if (nm.equals(base)) Schedule.clearOverride(this, date, num);
+                        else Schedule.setOverride(this, date, num, nm);
+                        int[][] cur = Schedule.timesFor(this, date);
+                        if (cur[num][0] != tm[0] || cur[num][1] != tm[1]) {
+                            cur[num][0] = tm[0];
+                            cur[num][1] = tm[1];
+                            Schedule.setTimesOverride(this, date, cur);
+                        }
+                    } else {
+                        Schedule.setBase(this, dow, num, nm);
+                        Schedule.clearOverride(this, date, num);
+                        Schedule.setDayTime(this, dow, num, tm[0], tm[1]);
+                    }
+                    changed();
+                });
+        if (!eff.isEmpty())
+            b.setNeutralButton("Убрать урок", (d, w) -> {
+                if (once.isChecked()) Schedule.setOverride(this, date, num, "");
+                else { Schedule.setBase(this, dow, num, ""); Schedule.clearOverride(this, date, num); }
+                changed();
+            });
+        b.setNegativeButton(ov ? "Как в расписании" : "Отмена", (d, w) -> {
+            if (ov) { Schedule.clearOverride(this, date, num); changed(); }
+        });
+        b.show();
+    }
+
+    void changed() {
+        ScheduleWidget.updateAll(this);
+        render();
+    }
+}
