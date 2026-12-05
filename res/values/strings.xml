@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desc_main">Что идёт сейчас, обратный отсчёт до перемены и урока, ДЗ</string>
+    <string name="desc_room">Крупный номер кабинета текущего или следующего урока</string>
+    <string name="desc_day">Все уроки дня с временем, кабинетами и домашним заданием</string>
+</resources>

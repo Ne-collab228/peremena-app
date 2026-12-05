@@ -195,6 +195,7 @@ public class ScheduleWidget extends AppWidgetProvider {
             hw = Homework.join(Homework.forLesson(c, st.focusDate, st.focusName));
         rv.setTextViewTextSize(R.id.hw, android.util.TypedValue.COMPLEX_UNIT_SP, 10 * k);
         rv.setViewVisibility(R.id.hw, hw.isEmpty() ? View.GONE : View.VISIBLE);
+        rv.setViewVisibility(R.id.sub, hw.isEmpty() ? View.VISIBLE : View.GONE);   // на 1 ряд ДЗ и «далее» вместе не помещаются
         if (!hw.isEmpty()) rv.setTextViewText(R.id.hw, "📝 " + hw);
 
         if (st.progress >= 0 && hw.isEmpty()) {
