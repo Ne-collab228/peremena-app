@@ -20,6 +20,13 @@ public class ScheduleWidget extends AppWidgetProvider {
         super.onReceive(c, i);
         String a = i.getAction();
         if (a != null && !a.startsWith("android.appwidget.action.")) updateAll(c);
+        if (a != null && !a.startsWith("android.appwidget.action.") && Homework.linked(c) && Homework.stale(c, Homework.STALE_MS)) {
+            final PendingResult pr = goAsync();
+            final Context app = c.getApplicationContext();
+            new Thread(() -> {
+                try { Homework.sync(app); updateAll(app); } finally { pr.finish(); }
+            }).start();
+        }
     }
 
     @Override public void onUpdate(Context c, AppWidgetManager m, int[] ids) { updateAll(c); }
@@ -84,7 +91,14 @@ public class ScheduleWidget extends AppWidgetProvider {
         rv.setTextViewText(R.id.sub, st.sub);
         rv.setTextViewText(R.id.cap, st.cap);
 
-        if (st.progress >= 0) {
+        String hw = "";
+        if (st.focusDate != null && !st.focusName.isEmpty())
+            hw = Homework.join(Homework.forLesson(c, st.focusDate, st.focusName));
+        rv.setTextViewTextSize(R.id.hw, android.util.TypedValue.COMPLEX_UNIT_SP, 10 * k);
+        rv.setViewVisibility(R.id.hw, hw.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!hw.isEmpty()) rv.setTextViewText(R.id.hw, "📝 " + hw);
+
+        if (st.progress >= 0 && hw.isEmpty()) {
             rv.setViewVisibility(R.id.bar, View.VISIBLE);
             rv.setProgressBar(R.id.bar, 100, Math.max(0, Math.min(100, st.progress)), false);
         } else rv.setViewVisibility(R.id.bar, View.INVISIBLE);

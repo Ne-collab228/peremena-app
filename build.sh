@@ -8,7 +8,7 @@ J=$JAVA_HOME/bin
 cd "$(dirname "$0")"
 rm -rf out && mkdir -p out/gen out/classes out/dex
 $BT/aapt2.exe compile --dir res -o out/res.zip
-$BT/aapt2.exe link -o out/base.apk -I $AJ --manifest AndroidManifest.xml --java out/gen --min-sdk-version 26 --target-sdk-version 34 --version-code 1 --version-name 1.0 out/res.zip
+$BT/aapt2.exe link -o out/base.apk -I $AJ --manifest AndroidManifest.xml --java out/gen --min-sdk-version 26 --target-sdk-version 34 --version-code 2 --version-name 1.1 out/res.zip
 $J/javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options -bootclasspath $AJ:$BT/core-lambda-stubs.jar -d out/classes $(find out/gen src -name "*.java")
 $BT/d8.bat --lib $AJ --min-api 26 --output out/dex $(find out/classes -name "*.class")
 python -c "

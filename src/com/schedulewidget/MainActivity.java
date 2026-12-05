@@ -112,7 +112,9 @@ public class MainActivity extends Activity {
         hBar.setMax(100);
         hBar.setProgressDrawable(getDrawable(R.drawable.bar));
         head.addView(hBar, Ui.margins(this, Ui.lp(-1, Ui.dp(this, 4)), 0, 12, 0, 0));
-        root.addView(head);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.addView(head);
 
         // ----- вкладки -----
         LinearLayout tabs = new LinearLayout(this);
@@ -123,19 +125,20 @@ public class MainActivity extends Activity {
         tabSet.setOnClickListener(v -> { tab = 1; render(); });
         tabs.addView(tabSched, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 0, 0, 4, 0));
         tabs.addView(tabSet, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 4, 0, 0, 0));
-        root.addView(tabs);
+        page.addView(tabs);
 
         // ----- выбор дня (только на вкладке расписания) -----
         chips = new LinearLayout(this);
         chips.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 4));
-        root.addView(chips);
+        page.addView(chips);
 
         // ----- содержимое -----
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 24));
         ScrollView sv = new ScrollView(this);
-        sv.addView(list);
+        page.addView(list);
+        sv.addView(page);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
     }
@@ -144,6 +147,7 @@ public class MainActivity extends Activity {
         super.onResume();
         render();
         handler.post(tick);
+        if (Homework.linked(this) && Homework.stale(this, Homework.STALE_MS)) syncHomework(false);
     }
 
     @Override protected void onPause() {
@@ -287,6 +291,7 @@ public class MainActivity extends Activity {
         }
         Collections.sort(slots, (x, y) -> t[x][0] != t[y][0] ? Integer.compare(t[x][0], t[y][0]) : Integer.compare(x, y));
 
+        final java.util.Set<Homework.Item> usedHw = new java.util.HashSet<>();
         int prevEnd = -1;
         for (final int num : slots) {
             String base = Schedule.baseName(this, sel, num);
@@ -341,6 +346,14 @@ public class MainActivity extends Activity {
             int len = t[num][1] - t[num][0];
             col.addView(Ui.text(this, len + " мин" + (rm.isEmpty() ? "" : " · каб. " + rm), 12, Ui.MUTED, false));
             if (tag != null) col.addView(Ui.text(this, tag, 12, tagColor, true));
+            if (has) {
+                List<Homework.Item> hws = Homework.forLesson(this, date, eff);
+                if (!hws.isEmpty()) {
+                    usedHw.addAll(hws);
+                    TextView ht = Ui.text(this, "📝 " + Homework.join(hws), 13, Ui.ACCENT_TEXT, false);
+                    col.addView(ht, Ui.margins(this, Ui.lp(-2, -2), 0, 4, 0, 0));
+                }
+            }
             card.addView(col, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 12, 0, 8, 0));
             card.addView(Ui.text(this, "✎", 20, Ui.MUTED, false));
 
@@ -350,6 +363,16 @@ public class MainActivity extends Activity {
 
         if (slots.isEmpty() && vacName == null)
             list.addView(Ui.text(this, "В этот день пока нет уроков", 14, Ui.MUTED, false), Ui.margins(this, Ui.lp(-2, -2), 6, 6, 0, 8));
+
+        List<Homework.Item> rest = new ArrayList<>();
+        for (Homework.Item it : Homework.forDate(this, date)) if (!usedHw.contains(it)) rest.add(it);
+        if (!rest.isEmpty()) {
+            LinearLayout hc = card();
+            hc.addView(Ui.text(this, "📝 ДЗ на " + Schedule.dateLabel(date) + " — остальное", 13, Ui.MUTED, true));
+            for (Homework.Item it : rest)
+                hc.addView(Ui.text(this, it.subject + ": " + it.text, 13, Ui.TEXT, false), Ui.margins(this, Ui.lp(-2, -2), 0, 4, 0, 0));
+            list.addView(hc, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 8));
+        }
 
         TextView add = Ui.pill(this, "＋ Добавить урок", Ui.ACCENT, 0xFFFFFFFF);
         add.setOnClickListener(v -> editLesson(sel, -1));
@@ -387,6 +410,7 @@ public class MainActivity extends Activity {
     // ==================== ВКЛАДКА «НАСТРОЙКИ» ====================
     void renderSettings() {
         addPreview();
+        addHomeworkSettings();
         addNotifySettings();
         addTools();
     }
@@ -480,6 +504,51 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("Отмена", null)
                 .show();
+    }
+
+    // ---------- электронный дневник ----------
+    void addHomeworkSettings() {
+        addSection("Электронный дневник (ДЗ)");
+        LinearLayout card = card();
+        boolean on = Homework.linked(this);
+        card.addView(Ui.text(this, on ? "Подключено: Госуслуги «Моя школа»" : "ДЗ из «Моей школы» подтягиваются само", 15, Ui.TEXT, true));
+        String st = Homework.status(this);
+        if (on && Homework.lastOk(this) > 0)
+            st = (st.isEmpty() ? "" : st + " · ") + new java.text.SimpleDateFormat("d MMM, HH:mm", new java.util.Locale("ru")).format(new java.util.Date(Homework.lastOk(this)));
+        if (!st.isEmpty()) card.addView(Ui.text(this, st, 12, Ui.MUTED, false), Ui.margins(this, Ui.lp(-2, -2), 0, 4, 0, 0));
+        LinearLayout row = new LinearLayout(this);
+        TextView login = Ui.pill(this, on ? "↻ Обновить" : "Войти через Госуслуги", Ui.ACCENT, 0xFFFFFFFF);
+        login.setOnClickListener(v -> {
+            if (on) syncHomework(true);
+            else startActivity(new Intent(this, HomeworkLoginActivity.class));
+        });
+        row.addView(login, Ui.margins(this, Ui.lp(-2, -2), 0, 0, 8, 0));
+        if (on) {
+            TextView again = Ui.pill(this, "Войти заново", Ui.CARD_RUN, Ui.ACCENT_TEXT);
+            again.setOnClickListener(v -> startActivity(new Intent(this, HomeworkLoginActivity.class)));
+            row.addView(again, Ui.margins(this, Ui.lp(-2, -2), 0, 0, 8, 0));
+            TextView out = Ui.pill(this, "Выйти", Ui.CARD_RUN, 0xFFD64545);
+            out.setOnClickListener(v -> { Homework.logout(this); ScheduleWidget.updateAll(this); render(); });
+            row.addView(out);
+        }
+        card.addView(row, Ui.margins(this, Ui.lp(-2, -2), 0, 10, 0, 0));
+        card.addView(Ui.text(this, "Пароль вводится на настоящей странице Госуслуг, приложение его не видит. ДЗ показываются под уроками и в виджете.", 11, Ui.MUTED, false),
+                Ui.margins(this, Ui.lp(-2, -2), 0, 10, 0, 0));
+        list.addView(card);
+    }
+
+    void syncHomework(final boolean verbose) {
+        if (verbose) Toast.makeText(this, "Обновляю ДЗ…", Toast.LENGTH_SHORT).show();
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            final String res = Homework.sync(app);
+            ScheduleWidget.updateAll(app);
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                if (verbose) Toast.makeText(this, res, Toast.LENGTH_LONG).show();
+                render();
+            });
+        }).start();
     }
 
     // ---------- напоминания ----------

@@ -24,6 +24,8 @@
                 android:textColor="#FFFFFF" android:textSize="15sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" android:text="Урок"/>
             <TextView android:id="@+id/sub" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:textColor="#D9FFFFFF" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" android:text="Далее"/>
+            <TextView android:id="@+id/hw" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#FFFFFF" android:textSize="10sp" android:maxLines="1" android:ellipsize="end" android:visibility="gone"/>
             <ProgressBar android:id="@+id/bar" style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent" android:layout_height="3dp" android:layout_marginTop="4dp"
                 android:max="100" android:progress="0" android:progressDrawable="@drawable/bar"/>

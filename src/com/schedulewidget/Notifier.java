@@ -56,6 +56,8 @@ class Notifier {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(c, "lunch")
                 .setSmallIcon(R.drawable.ic_notify)
+                .setColor(0xFFFF6B00)
+                .setColorized(true)
                 .setContentTitle("🍽 ОБЕД!!! ПРАЗДНИК НАСТАЛ 🍽")
                 .setContentText(st.label.replace("🍽", "").trim() + " · " + st.sub)
                 .setContentIntent(pi)
