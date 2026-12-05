@@ -143,24 +143,44 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
+    static volatile boolean visible;
+
     @Override protected void onResume() {
         super.onResume();
+        visible = true;
+        Sync.ensureAlarm(this);
         render();
         handler.post(tick);
         if (Homework.linked(this) && Homework.stale(this, Homework.STALE_MS)) syncHomework(false);
         if (Updater.due(this, 6 * 3600 * 1000L)) checkUpdate(false);
-        if (Sync.stale(this, 10 * 60 * 1000L)) {
+        handler.post(syncTick);
+    }
+
+    // пока приложение открыто — общее расписание проверяется каждую минуту
+    private final java.util.concurrent.atomic.AtomicBoolean pulling = new java.util.concurrent.atomic.AtomicBoolean();
+    private final Runnable syncTick = new Runnable() {
+        @Override public void run() {
+            handler.postDelayed(this, 60 * 1000L);
+            if (!Sync.enabled(MainActivity.this) || Sync.isAuthor(MainActivity.this) || !pulling.compareAndSet(false, true)) return;
             final android.content.Context app = getApplicationContext();
             new Thread(() -> {
-                String r = Sync.pull(app);
-                if (r.startsWith("Получено")) runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) { Toast.makeText(this, r, Toast.LENGTH_LONG).show(); render(); } });
+                String r;
+                try { r = Sync.pull(app); } finally { pulling.set(false); }
+                final String res = r;
+                if (res.startsWith("Получено")) runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(MainActivity.this, res, Toast.LENGTH_LONG).show();
+                    render();
+                });
             }).start();
         }
-    }
+    };
 
     @Override protected void onPause() {
         super.onPause();
+        visible = false;
         handler.removeCallbacks(tick);
+        handler.removeCallbacks(syncTick);
         stopPulse();
     }
 

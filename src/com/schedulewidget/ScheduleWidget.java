@@ -72,6 +72,7 @@ public class ScheduleWidget extends AppWidgetProvider {
         for (int id : b) m.updateAppWidget(id, buildRoom(c, now, st));
         for (int id : d) m.updateAppWidget(id, buildDay(c, now, st));
         Notifier.run(c, st, now);
+        Sync.ensureAlarm(c);
         if (a.length + b.length + d.length == 0 && !Notifier.wanted(c)) { cancelAlarm(c); return; }
         long at = Math.min(Math.min(st.nextEvent, Notifier.nextNotify(c, now)), Schedule.atMinute(st.cal, 1, 0));
         schedule(c, at + 500);

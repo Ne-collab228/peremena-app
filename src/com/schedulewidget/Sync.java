@@ -55,6 +55,29 @@ public class Sync {
         return enabled(c) && !isAuthor(c) && System.currentTimeMillis() - lastCheck(c) > ms;
     }
 
+    // ---------- фоновая проверка раз в 5 минут ----------
+    static final long BG_MS = 5 * 60 * 1000L;
+
+    static android.app.PendingIntent bgIntent(Context c) {
+        return android.app.PendingIntent.getBroadcast(c, 5, new android.content.Intent(c, SyncReceiver.class),
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** Поставить следующую проверку через 5 минут (Android может чуть сдвинуть в режиме сна). */
+    static void scheduleNext(Context c) {
+        long at = System.currentTimeMillis() + BG_MS;
+        sp(c).edit().putLong("next_at", at).apply();
+        ((android.app.AlarmManager) c.getSystemService(Context.ALARM_SERVICE))
+                .setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, bgIntent(c));
+    }
+
+    /** Запустить цепочку проверок, если она не идёт (после перезагрузки, обновления приложения, сбоя). */
+    static void ensureAlarm(Context c) {
+        if (!enabled(c) || isAuthor(c)) return;
+        long next = sp(c).getLong("next_at", 0);
+        if (next == 0 || System.currentTimeMillis() > next + 2 * BG_MS) scheduleNext(c);
+    }
+
     // ---------- получить ----------
     /** Скачать общее расписание и применить, если оно новее. Возвращает текст для пользователя. */
     public static String pull(Context c) {
