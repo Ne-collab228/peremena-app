@@ -148,6 +148,14 @@ public class MainActivity extends Activity {
         render();
         handler.post(tick);
         if (Homework.linked(this) && Homework.stale(this, Homework.STALE_MS)) syncHomework(false);
+        if (Updater.due(this, 6 * 3600 * 1000L)) checkUpdate(false);
+        if (Sync.stale(this, 10 * 60 * 1000L)) {
+            final android.content.Context app = getApplicationContext();
+            new Thread(() -> {
+                String r = Sync.pull(app);
+                if (r.startsWith("Получено")) runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) { Toast.makeText(this, r, Toast.LENGTH_LONG).show(); render(); } });
+            }).start();
+        }
     }
 
     @Override protected void onPause() {
@@ -161,10 +169,17 @@ public class MainActivity extends Activity {
     }
 
     void addWidget() {
+        final String[] names = {"Расписание 3×1 (что сейчас, таймер)", "Кабинет 2×1 (крупный номер кабинета)", "Весь день 4×3 (уроки, кабинеты, ДЗ)"};
+        final Class<?>[] cls = {ScheduleWidget.class, RoomWidget.class, DayWidget.class};
+        new AlertDialog.Builder(this, Ui.dialogTheme()).setTitle("Какой виджет добавить?")
+                .setItems(names, (d, i) -> pinWidget(cls[i])).setNegativeButton("Отмена", null).show();
+    }
+
+    void pinWidget(Class<?> k) {
         AppWidgetManager m = AppWidgetManager.getInstance(this);
         if (Build.VERSION.SDK_INT >= 26 && m.isRequestPinAppWidgetSupported())
-            m.requestPinAppWidget(new ComponentName(this, ScheduleWidget.class), null, null);
-        else Toast.makeText(this, "Удерживайте пустое место на рабочем столе → Виджеты → Расписание уроков", Toast.LENGTH_LONG).show();
+            m.requestPinAppWidget(new ComponentName(this, k), null, null);
+        else Toast.makeText(this, "Удерживайте пустое место на рабочем столе → Виджеты → Перемена", Toast.LENGTH_LONG).show();
     }
 
     static String fmt(long sec) {
@@ -411,6 +426,8 @@ public class MainActivity extends Activity {
     void renderSettings() {
         addPreview();
         addHomeworkSettings();
+        addSyncSettings();
+        addUpdateSettings();
         addNotifySettings();
         addTools();
     }
@@ -537,6 +554,114 @@ public class MainActivity extends Activity {
         list.addView(card);
     }
 
+    // ---------- общее расписание ----------
+    void addSyncSettings() {
+        addSection("Общее расписание");
+        LinearLayout card = card();
+        final boolean author = Sync.isAuthor(this);
+        card.addView(Ui.text(this, author ? "Вы автор расписания" : "Расписание приходит от автора", 15, Ui.TEXT, true));
+        String st = Sync.status(this);
+        long at = author ? Sync.sp(this).getLong("pub_at", 0) : Sync.lastCheck(this);
+        if (at > 0) st = (st.isEmpty() ? "" : st + " · ") + new java.text.SimpleDateFormat("d MMM, HH:mm", new java.util.Locale("ru")).format(new java.util.Date(at));
+        if (!st.isEmpty()) card.addView(Ui.text(this, st, 12, Ui.MUTED, false), Ui.margins(this, Ui.lp(-2, -2), 0, 4, 0, 0));
+        LinearLayout row = new LinearLayout(this);
+        if (author) {
+            TextView pub = Ui.pill(this, "⬆ Опубликовать для всех", Ui.ACCENT, 0xFFFFFFFF);
+            pub.setOnClickListener(v -> runNet("Публикую…", () -> Sync.publish(getApplicationContext())));
+            row.addView(pub, Ui.margins(this, Ui.lp(-2, -2), 0, 0, 8, 0));
+            TextView tk = Ui.pill(this, "Токен", Ui.CARD_RUN, Ui.ACCENT_TEXT);
+            tk.setOnClickListener(v -> tokenDialog());
+            row.addView(tk);
+        } else {
+            TextView sw = Ui.pill(this, Sync.enabled(this) ? "✓ Получать обновления" : "Получать обновления", Sync.enabled(this) ? Ui.ACCENT : Ui.CARD_RUN, Sync.enabled(this) ? 0xFFFFFFFF : Ui.ACCENT_TEXT);
+            sw.setOnClickListener(v -> { Sync.setEnabled(this, !Sync.enabled(this)); render(); });
+            row.addView(sw, Ui.margins(this, Ui.lp(-2, -2), 0, 0, 8, 0));
+            TextView now = Ui.pill(this, "↻ Проверить", Ui.CARD_RUN, Ui.ACCENT_TEXT);
+            now.setOnClickListener(v -> runNet("Проверяю…", () -> Sync.pull(getApplicationContext())));
+            row.addView(now, Ui.margins(this, Ui.lp(-2, -2), 0, 0, 8, 0));
+            TextView tk = Ui.pill(this, "Я автор", Ui.CARD_RUN, Ui.ACCENT_TEXT);
+            tk.setOnClickListener(v -> tokenDialog());
+            row.addView(tk);
+        }
+        card.addView(row, Ui.margins(this, Ui.lp(-2, -2), 0, 10, 0, 0));
+        card.addView(Ui.text(this, author
+                ? "Измените расписание у себя и нажмите «Опубликовать» — у остальных оно обновится само."
+                : "Когда автор публикует изменения, они сами применяются здесь (звонки, уроки, кабинеты, каникулы, замены). Ваши правки при этом заменяются.", 11, Ui.MUTED, false),
+                Ui.margins(this, Ui.lp(-2, -2), 0, 10, 0, 0));
+        list.addView(card);
+    }
+
+    // ---------- обновление приложения ----------
+    void addUpdateSettings() {
+        addSection("Обновление приложения");
+        LinearLayout card = card();
+        card.addView(Ui.text(this, "Версия " + Updater.installed(this), 15, Ui.TEXT, true));
+        TextView chk = Ui.pill(this, "↻ Проверить обновление", Ui.ACCENT, 0xFFFFFFFF);
+        chk.setOnClickListener(v -> checkUpdate(true));
+        card.addView(chk, Ui.margins(this, Ui.lp(-2, -2), 0, 10, 0, 0));
+        card.addView(Ui.text(this, "Новые версии берутся с GitHub Releases. Android спросит подтверждение установки.", 11, Ui.MUTED, false),
+                Ui.margins(this, Ui.lp(-2, -2), 0, 10, 0, 0));
+        list.addView(card);
+    }
+
+    void checkUpdate(final boolean verbose) {
+        if (verbose) Toast.makeText(this, "Проверяю…", Toast.LENGTH_SHORT).show();
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            final Updater.Info inf = Updater.check(app);
+            Updater.markChecked(app);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (inf == null) { if (verbose) Toast.makeText(this, "У вас последняя версия", Toast.LENGTH_SHORT).show(); return; }
+                new AlertDialog.Builder(this, Ui.dialogTheme()).setTitle("Доступна версия " + inf.version)
+                        .setMessage(inf.notes == null || inf.notes.isEmpty() ? "Установить обновление?" : inf.notes)
+                        .setPositiveButton("Обновить", (d, w) -> startUpdate(inf))
+                        .setNegativeButton("Позже", null).show();
+            });
+        }).start();
+    }
+
+    void startUpdate(final Updater.Info inf) {
+        if (!Updater.canInstall(this)) {
+            Toast.makeText(this, "Разрешите установку из этого приложения и нажмите «Обновить» ещё раз", Toast.LENGTH_LONG).show();
+            startActivity(Updater.permissionIntent(this));
+            return;
+        }
+        Toast.makeText(this, "Скачиваю обновление…", Toast.LENGTH_LONG).show();
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            try { Updater.download(app, inf, p -> { }); }
+            catch (Exception e) { runOnUiThread(() -> Toast.makeText(this, "Не удалось обновить: " + e.getMessage(), Toast.LENGTH_LONG).show()); }
+        }).start();
+    }
+
+    void tokenDialog() {
+        final EditText et = new EditText(this);
+        et.setHint("github_pat_…");
+        et.setText(Sync.token(this));
+        et.setSingleLine(true);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        new AlertDialog.Builder(this, Ui.dialogTheme()).setTitle("Токен GitHub автора")
+                .setMessage("Создайте на github.com → Settings → Developer settings → Fine-grained tokens: репозиторий peremena-app, доступ Contents: Read and write. Токен хранится только на этом телефоне. Пусто — выйти из режима автора.")
+                .setView(et)
+                .setPositiveButton("Сохранить", (d, w) -> { Sync.setToken(this, et.getText().toString()); render(); })
+                .setNegativeButton("Отмена", null).show();
+    }
+
+    void runNet(String start, final java.util.function.Supplier<String> job) {
+        Toast.makeText(this, start, Toast.LENGTH_SHORT).show();
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            final String res = job.get();
+            ScheduleWidget.updateAll(app);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(this, res, Toast.LENGTH_LONG).show();
+                render();
+            });
+        }).start();
+    }
+
     void syncHomework(final boolean verbose) {
         if (verbose) Toast.makeText(this, "Обновляю ДЗ…", Toast.LENGTH_SHORT).show();
         final android.content.Context app = getApplicationContext();
@@ -544,7 +669,7 @@ public class MainActivity extends Activity {
             final String res = Homework.sync(app);
             ScheduleWidget.updateAll(app);
             runOnUiThread(() -> {
-                if (isFinishing()) return;
+                if (isFinishing() || isDestroyed()) return;
                 if (verbose) Toast.makeText(this, res, Toast.LENGTH_LONG).show();
                 render();
             });

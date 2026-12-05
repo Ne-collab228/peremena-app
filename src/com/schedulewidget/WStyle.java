@@ -41,13 +41,15 @@ class WStyle {
 
     /** Скруглённый градиент для фона виджета. */
     Bitmap bitmap() { return gradient(c1, c2); }
+    Bitmap bitmap(int w, int h) { return gradient(c1, c2, w, h); }
 
-    static Bitmap gradient(int c1, int c2) {
-        long key = ((long) c1 << 32) ^ (c2 & 0xFFFFFFFFL);
+    static Bitmap gradient(int c1, int c2) { return gradient(c1, c2, 480, 150); }
+
+    static synchronized Bitmap gradient(int c1, int c2, int w, int h) {
+        long key = (((long) c1 << 32) ^ (c2 & 0xFFFFFFFFL)) * 31 + w * 1000L + h;
         Bitmap hit = CACHE.get(key);
         if (hit != null) return hit;
         if (CACHE.size() > 8) CACHE.clear();
-        int w = 480, h = 150;
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(b);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);

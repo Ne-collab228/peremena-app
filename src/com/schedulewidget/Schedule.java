@@ -361,7 +361,7 @@ public class Schedule {
         public int progress = -1;
         public boolean empty, noTimer, lunch;
         public Calendar cal;
-        public String focusName = "";   // урок, о котором речь в виджете
+        public String focusName = "", focusRoom = "";   // урок, о котором речь в виджете
         public Calendar focusDate;
     }
 
@@ -394,7 +394,7 @@ public class Schedule {
             s.progress = (int) (100 * (now - start) / Math.max(1, end - start));
             s.label = "ИДЁТ УРОК · " + hm(cur.start) + "–" + hm(cur.end) + roomTag(cur);
             s.main = cur.name;
-            s.focusName = cur.name; s.focusDate = cal;
+            s.focusName = cur.name; s.focusRoom = cur.room; s.focusDate = cal;
             if (next == null) { s.sub = "Это последний урок"; s.cap = "до конца"; }
             else {
                 int gap = next.start - cur.end;
@@ -406,7 +406,7 @@ public class Schedule {
             }
         } else if (next != null) {
             s.target = atMinute(cal, 0, next.start); s.nextEvent = s.target;
-            s.focusName = next.name; s.focusDate = cal;
+            s.focusName = next.name; s.focusRoom = next.room; s.focusDate = cal;
             boolean lunch = prev != null && next.start - prev.end >= LUNCH_MIN;
             if (lunch) {
                 s.lunch = true;
@@ -451,7 +451,7 @@ public class Schedule {
                 String when = off == 1 ? "ЗАВТРА" : (vac != null ? "С " + dateLabel(fd).toUpperCase() : "В " + DAY_ACC[nd0].toUpperCase());
                 s.label = (vac != null ? vac.toUpperCase() + " · УРОКИ " : today.isEmpty() ? "СЕГОДНЯ БЕЗ УРОКОВ · " : "УРОКИ ОКОНЧЕНЫ · ") + when + roomTag(f);
                 s.main = f.name + ", " + hm(f.start);
-                s.focusName = f.name; s.focusDate = fd;
+                s.focusName = f.name; s.focusRoom = f.room; s.focusDate = fd;
                 s.sub = nd.size() > 1 ? "Далее: " + nd.get(1).name : "Один урок";
                 s.cap = "до уроков";
                 long ms = s.target - now;
