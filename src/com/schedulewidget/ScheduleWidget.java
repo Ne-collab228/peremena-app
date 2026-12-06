@@ -22,14 +22,12 @@ public class ScheduleWidget extends AppWidgetProvider {
         if (a != null && !a.startsWith("android.appwidget.action.")) updateAll(c);
         boolean ours = a != null && !a.startsWith("android.appwidget.action.");
         final boolean hw = ours && Homework.linked(c) && Homework.stale(c, Homework.STALE_MS);
-        final boolean sy = ours && Sync.stale(c, Sync.STALE_MS);
-        if (hw || sy) {
+        if (hw) {
             final PendingResult pr = goAsync();
             final Context app = c.getApplicationContext();
             new Thread(() -> {
                 try {
-                    if (sy) Sync.pull(app);
-                    if (hw) Homework.sync(app);
+                    if (hw) Homework.sync(app, false);
                     updateAll(app);
                 } finally { pr.finish(); }
             }).start();
@@ -72,7 +70,6 @@ public class ScheduleWidget extends AppWidgetProvider {
         for (int id : b) m.updateAppWidget(id, buildRoom(c, now, st));
         for (int id : d) m.updateAppWidget(id, buildDay(c, now, st));
         Notifier.run(c, st, now);
-        Sync.ensureAlarm(c);
         if (a.length + b.length + d.length == 0 && !Notifier.wanted(c)) { cancelAlarm(c); return; }
         long at = Math.min(Math.min(st.nextEvent, Notifier.nextNotify(c, now)), Schedule.atMinute(st.cal, 1, 0));
         schedule(c, at + 500);

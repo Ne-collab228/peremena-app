@@ -148,39 +148,17 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         visible = true;
-        Sync.ensureAlarm(this);
+        Sync.onAppOpen(this, () -> runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) render(); }));
         render();
         handler.post(tick);
         if (Homework.linked(this) && Homework.stale(this, Homework.STALE_MS)) syncHomework(false);
         if (Updater.due(this, 6 * 3600 * 1000L)) checkUpdate(false);
-        handler.post(syncTick);
     }
-
-    // пока приложение открыто — общее расписание проверяется каждую минуту
-    private final java.util.concurrent.atomic.AtomicBoolean pulling = new java.util.concurrent.atomic.AtomicBoolean();
-    private final Runnable syncTick = new Runnable() {
-        @Override public void run() {
-            handler.postDelayed(this, 60 * 1000L);
-            if (!Sync.enabled(MainActivity.this) || Sync.isAuthor(MainActivity.this) || !pulling.compareAndSet(false, true)) return;
-            final android.content.Context app = getApplicationContext();
-            new Thread(() -> {
-                String r;
-                try { r = Sync.pull(app); } finally { pulling.set(false); }
-                final String res = r;
-                if (res.startsWith("Получено")) runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    Toast.makeText(MainActivity.this, res, Toast.LENGTH_LONG).show();
-                    render();
-                });
-            }).start();
-        }
-    };
 
     @Override protected void onPause() {
         super.onPause();
         visible = false;
         handler.removeCallbacks(tick);
-        handler.removeCallbacks(syncTick);
         stopPulse();
     }
 
@@ -305,9 +283,12 @@ public class MainActivity extends Activity {
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         titleRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView special = Ui.pill(this, "Особый день…", Ui.CARD_RUN, Ui.ACCENT_TEXT);
-        special.setOnClickListener(v -> specialDay());
-        titleRow.addView(special);
+        final boolean dev = DevMode.on(this);
+        if (dev) {
+            TextView special = Ui.pill(this, "Особый день…", Ui.CARD_RUN, Ui.ACCENT_TEXT);
+            special.setOnClickListener(v -> specialDay());
+            titleRow.addView(special);
+        }
         list.addView(titleRow, Ui.margins(this, Ui.lp(-1, -2), 6, 6, 0, 8));
 
         String vacName = Schedule.vacationAt(this, date);
@@ -390,9 +371,10 @@ public class MainActivity extends Activity {
                 }
             }
             card.addView(col, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 12, 0, 8, 0));
-            card.addView(Ui.text(this, "✎", 20, Ui.MUTED, false));
-
-            card.setOnClickListener(v -> editLesson(sel, num));
+            if (dev) {
+                card.addView(Ui.text(this, "✎", 20, Ui.MUTED, false));
+                card.setOnClickListener(v -> editLesson(sel, num));
+            }
             list.addView(card, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 8));
         }
 
@@ -409,9 +391,11 @@ public class MainActivity extends Activity {
             list.addView(hc, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 8));
         }
 
-        TextView add = Ui.pill(this, "＋ Добавить урок", Ui.ACCENT, 0xFFFFFFFF);
-        add.setOnClickListener(v -> editLesson(sel, -1));
-        list.addView(add, Ui.margins(this, Ui.lp(-1, -2), 0, 6, 0, 0));
+        if (dev) {
+            TextView add = Ui.pill(this, "＋ Добавить урок", Ui.ACCENT, 0xFFFFFFFF);
+            add.setOnClickListener(v -> editLesson(sel, -1));
+            list.addView(add, Ui.margins(this, Ui.lp(-1, -2), 0, 6, 0, 0));
+        }
     }
 
     /** ОБЕД: огромная огненная плашка между уроками. */
@@ -445,11 +429,81 @@ public class MainActivity extends Activity {
     // ==================== ВКЛАДКА «НАСТРОЙКИ» ====================
     void renderSettings() {
         addPreview();
-        addHomeworkSettings();
-        addSyncSettings();
-        addUpdateSettings();
         addNotifySettings();
-        addTools();
+        if (DevMode.on(this)) {
+            addSyncSettings();
+            addHomeworkSettings();
+            addUpdateSettings();
+            addTools();
+            addDevSettings();
+        } else {
+            addUserSyncSettings();
+            addUpdateSettings();
+            addUserTools();
+            addDevEntry();
+        }
+    }
+
+    // ---------- режим разработчика ----------
+    /** Для обычного пользователя: только переключатель получения обновлений расписания. */
+    void addUserSyncSettings() {
+        addSection("Общее расписание");
+        LinearLayout card = card();
+        final boolean on = Sync.enabled(this);
+        TextView sw = Ui.pill(this, on ? "✓ Получать обновления" : "Получать обновления", on ? Ui.ACCENT : Ui.CARD_RUN, on ? 0xFFFFFFFF : Ui.ACCENT_TEXT);
+        sw.setOnClickListener(v -> { Sync.setEnabled(this, !Sync.enabled(this)); render(); });
+        card.addView(sw, Ui.lp(-2, -2));
+        card.addView(Ui.text(this, "Когда автор публикует изменения (звонки, уроки, кабинеты, каникулы, замены), они сами применяются здесь.", 11, Ui.MUTED, false),
+                Ui.margins(this, Ui.lp(-2, -2), 0, 10, 0, 0));
+        list.addView(card);
+    }
+
+    /** Для обычного пользователя: звонки только для просмотра. */
+    void addUserTools() {
+        addSection("Расписание");
+        LinearLayout card = card();
+        TextView bells = Ui.pill(this, "🔔 Звонки", Ui.CARD_RUN, Ui.ACCENT_TEXT);
+        bells.setOnClickListener(v -> startActivity(new Intent(this, TimesActivity.class).putExtra("dow", sel)));
+        card.addView(bells, Ui.lp(-1, -2));
+        list.addView(card);
+    }
+
+    void addDevEntry() {
+        TextView dv = Ui.text(this, "Я разработчик", 12, Ui.HINT, false);
+        dv.setPadding(Ui.dp(this, 6), Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 16));
+        dv.setOnClickListener(v -> passwordDialog());
+        list.addView(dv, Ui.margins(this, Ui.lp(-2, -2), 0, 16, 0, 0));
+    }
+
+    void passwordDialog() {
+        final EditText et = new EditText(this);
+        et.setHint("Пароль");
+        et.setSingleLine(true);
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout v = new LinearLayout(this);
+        v.setPadding(Ui.dp(this, 24), Ui.dp(this, 8), Ui.dp(this, 24), 0);
+        v.addView(et, Ui.lp(-1, -2));
+        new AlertDialog.Builder(this, Ui.dialogTheme()).setTitle("Режим разработчика")
+                .setView(v)
+                .setPositiveButton("Войти", (d, w) -> {
+                    if (DevMode.unlock(this, et.getText().toString())) render();
+                    else Toast.makeText(this, "Неверный пароль", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Отмена", null).show();
+    }
+
+    void addDevSettings() {
+        addSection("Разработчик");
+        LinearLayout card = card();
+        if (Sync.isAuthor(this)) {
+            TextView qr = Ui.pill(this, "📷 Поделиться ключом (QR)", Ui.CARD_RUN, Ui.ACCENT_TEXT);
+            qr.setOnClickListener(v -> startActivity(new Intent(this, KeyQrActivity.class)));
+            card.addView(qr, Ui.lp(-1, -2));
+        }
+        TextView out = Ui.pill(this, "Выйти из режима разработчика", Ui.CARD_RUN, 0xFFD64545);
+        out.setOnClickListener(v -> { DevMode.lock(this); render(); });
+        card.addView(out, Ui.margins(this, Ui.lp(-1, -2), 0, Sync.isAuthor(this) ? 8 : 0, 0, 0));
+        list.addView(card);
     }
 
     void addSection(String s) {
@@ -589,6 +643,9 @@ public class MainActivity extends Activity {
             TextView pub = Ui.pill(this, "⬆ Опубликовать для всех", Ui.ACCENT, 0xFFFFFFFF);
             pub.setOnClickListener(v -> runNet("Публикую…", () -> Sync.publish(getApplicationContext())));
             row.addView(pub, Ui.margins(this, Ui.lp(-2, -2), 0, 0, 8, 0));
+            TextView hwp = Ui.pill(this, "⬆ ДЗ", Ui.ACCENT, 0xFFFFFFFF);
+            hwp.setOnClickListener(v -> runNet("Публикую ДЗ…", () -> Sync.publishHomework(getApplicationContext())));
+            row.addView(hwp, Ui.margins(this, Ui.lp(-2, -2), 0, 0, 8, 0));
             TextView tk = Ui.pill(this, "Токен", Ui.CARD_RUN, Ui.ACCENT_TEXT);
             tk.setOnClickListener(v -> tokenDialog());
             row.addView(tk);

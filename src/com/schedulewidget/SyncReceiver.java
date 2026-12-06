@@ -8,19 +8,10 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 
-/** Каждые ~5 минут в фоне проверяет общее расписание; если автор его изменил — присылает уведомление. */
+/** Фоновых проверок больше нет (расписание и ДЗ проверяются при входе в приложение). Класс оставлен: на него ссылается манифест. */
 public class SyncReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent in) {
-        final Context app = c.getApplicationContext();
-        Sync.scheduleNext(app);
-        if (!Sync.enabled(app) || Sync.isAuthor(app)) return;
-        final PendingResult pr = goAsync();
-        new Thread(() -> {
-            try {
-                String r = Sync.pull(app);
-                if (r.startsWith("Получено") && !MainActivity.visible) notifyChanged(app);
-            } finally { pr.finish(); }
-        }).start();
+        Sync.cancelLegacyAlarm(c.getApplicationContext());   // добить будильник старой версии
     }
 
     static void notifyChanged(Context c) {

@@ -47,7 +47,7 @@ class Notifier {
     /** ОБЕД: одно громкое уведомление в начале большой перемены. */
     static void lunch(Context c, Schedule.State st, long now) {
         if (!st.lunch || !lunchOn(c)) return;
-        String key = Schedule.dkey(st.cal) + "L";
+        String key = Schedule.dkey(st.cal) + "L" + st.target;
         if (key.equals(ui(c).getString("last_lunch", ""))) return;
         ui(c).edit().putString("last_lunch", key).apply();
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -107,7 +107,7 @@ class Notifier {
         SharedPreferences p = ui(c);
         boolean set = p.getBoolean("dnd_set", false);
         boolean can = nm.isNotificationPolicyAccessGranted();
-        boolean inLesson = st.progress >= 0;
+        boolean inLesson = st.progress >= 0 && !st.lunch;
         if (dndOn(c) && can && inLesson) {
             if (!set) {
                 p.edit().putBoolean("dnd_set", true).putInt("dnd_prev", nm.getCurrentInterruptionFilter()).apply();

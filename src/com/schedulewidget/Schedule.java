@@ -194,6 +194,9 @@ public class Schedule {
 
     public static void resetTimes(Context c) { sp(c).edit().remove("times").apply(); }
 
+    /** Убрать время уроков по дням недели («dtimes»), чтобы общие звонки действовали на все дни. */
+    public static void clearDayTimes(Context c) { sp(c).edit().remove("dtimes").apply(); }
+
     // ---------- звонки на конкретную дату (разовое сокращение) ----------
     static JSONObject tov(Context c) {
         try { return new JSONObject(sp(c).getString("tov", "{}")); } catch (Exception e) { return new JSONObject(); }

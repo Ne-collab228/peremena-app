@@ -26,10 +26,12 @@ public class TimesActivity extends Activity {
     RadioButton onceRb, alwaysRb;
     TextView note, reset;
     int sel;
+    boolean dev;
 
     @Override protected void onCreate(Bundle b) {
         Ui.init(this);
         super.onCreate(b);
+        dev = DevMode.on(this);        // без режима разработчика экран только для просмотра
         sel = getIntent().getIntExtra("dow", Schedule.dowOf(Calendar.getInstance()));
         if (sel > 5) sel = 0;
 
@@ -70,7 +72,7 @@ public class TimesActivity extends Activity {
         scope.addView(rg);
         note = Ui.text(this, "", 12, Ui.MUTED, false);
         scope.addView(note, Ui.margins(this, Ui.lp(-2, -2), 4, 6, 0, 0));
-        body.addView(scope);
+        if (dev) body.addView(scope);
 
         // --- быстрая настройка ---
         LinearLayout q = card();
@@ -99,9 +101,9 @@ public class TimesActivity extends Activity {
         TextView apply = Ui.pill(this, "Применить", Ui.ACCENT, 0xFFFFFFFF);
         apply.setOnClickListener(v -> applyQuick());
         q.addView(apply, Ui.margins(this, Ui.lp(-1, -2), 0, 14, 0, 0));
-        body.addView(q, Ui.margins(this, Ui.lp(-1, -2), 0, 10, 0, 0));
+        if (dev) body.addView(q, Ui.margins(this, Ui.lp(-1, -2), 0, 10, 0, 0));
 
-        body.addView(Ui.text(this, "Время каждого урока — нажмите, чтобы изменить", 13, Ui.MUTED, true),
+        body.addView(Ui.text(this, dev ? "Время каждого урока — нажмите, чтобы изменить" : "Время каждого урока", 13, Ui.MUTED, true),
                 Ui.margins(this, Ui.lp(-2, -2), 6, 16, 0, 8));
         rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
@@ -197,7 +199,7 @@ public class TimesActivity extends Activity {
                        : "В следующий " + Schedule.DAY_ACC[sel] + " время уроков вернётся как в основном расписании.")
                 : "Изменит основные звонки: так будет в каждый день, пока не поменяете снова.");
         reset.setText(once() ? "Вернуть обычные звонки на " + Schedule.dateLabel(date) : "Вернуть исходные звонки (как на фото)");
-        reset.setVisibility(once() && !has ? View.GONE : View.VISIBLE);
+        reset.setVisibility(!dev || (once() && !has) ? View.GONE : View.VISIBLE);
 
         int[][] t = current();
         firstEt.setText(Schedule.hm(t[0][0]));
@@ -218,12 +220,13 @@ public class TimesActivity extends Activity {
             r.addView(Ui.text(this, Schedule.hm(t[i][0]) + " – " + Schedule.hm(t[i][1]), 17, Ui.TEXT, true),
                     Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 14, 0, 0, 0));
             r.addView(Ui.text(this, (t[i][1] - t[i][0]) + " мин", 12, Ui.MUTED, false));
-            r.setOnClickListener(v -> editRow(n));
+            if (dev) r.setOnClickListener(v -> editRow(n));
             rows.addView(r, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 6));
         }
     }
 
     void editRow(final int n) {
+        if (!dev) return;
         final int[][] t = current();
         Toast.makeText(this, "Выберите начало, затем конец урока " + n, Toast.LENGTH_SHORT).show();
         new TimePickerDialog(this, (tp, h, m) -> {
@@ -238,6 +241,7 @@ public class TimesActivity extends Activity {
     }
 
     void applyQuick() {
+        if (!dev) return;
         try {
             String[] p = firstEt.getText().toString().split(":");
             int first = Integer.parseInt(p[0].trim()) * 60 + Integer.parseInt(p[1].trim());

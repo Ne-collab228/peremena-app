@@ -29,6 +29,13 @@ public class Homework {
         Item(String id, String subject, String text, String issue, String ready) {
             this.id = id; this.subject = subject; this.text = text; this.issue = issue; this.ready = ready;
         }
+        @Override public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof Item)) return false;
+            Item x = (Item) o;
+            return id.equals(x.id) && subject.equals(x.subject) && text.equals(x.text) && ready.equals(x.ready);
+        }
+        @Override public int hashCode() { return java.util.Objects.hash(id, subject, text, ready); }
     }
 
     static SharedPreferences sp(Context c) { return c.getSharedPreferences("hw", Context.MODE_PRIVATE); }
@@ -61,7 +68,7 @@ public class Homework {
         return String.format("%04d-%02d-%02d", d.get(Calendar.YEAR), d.get(Calendar.MONTH) + 1, d.get(Calendar.DAY_OF_MONTH));
     }
 
-    /** Идентификаторы недель для запроса: прошлая, эта и следующая (формат «неделя+год», например 492026). */
+    /** Идентификаторы недель для запроса: прошлая, эта и ещё две следующие, всего 4 (формат «неделя+год», например 492026; недели 1–9 без ведущего нуля). */
     static List<String> intervals() {
         List<String> r = new ArrayList<>();
         Calendar c = Calendar.getInstance();
@@ -76,10 +83,32 @@ public class Homework {
     }
 
     // ---------- хранение ----------
+    static SharedPreferences shared(Context c) { return c.getSharedPreferences("hwshared", Context.MODE_PRIVATE); }
+
+    /** Есть ли общие ДЗ, скачанные с GitHub. */
+    public static boolean hasShared(Context c) { return shared(c).contains("items"); }
+
+    /** Сохранить общие ДЗ из файла sync/homework.json. Возвращает true, если данные поменялись. */
+    static boolean saveShared(Context c, long v, JSONArray items) {
+        String x = items == null ? "[]" : items.toString();
+        boolean same = x.equals(shared(c).getString("items", null));
+        shared(c).edit().putString("items", x).putLong("v", v).apply();
+        return !same;
+    }
+
+    /** ДЗ: свои из Госуслуг, а если входа нет и есть общие данные — общие. */
     public static List<Item> all(Context c) {
+        if (!linked(c) && hasShared(c)) return read(shared(c).getString("items", "[]"));
+        return own(c);
+    }
+
+    /** Только свои ДЗ из Госуслуг. */
+    static List<Item> own(Context c) { return read(sp(c).getString("items", "[]")); }
+
+    private static List<Item> read(String json) {
         List<Item> r = new ArrayList<>();
         try {
-            JSONArray a = new JSONArray(sp(c).getString("items", "[]"));
+            JSONArray a = new JSONArray(json);
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 r.add(new Item(o.optString("id"), o.optString("s"), o.optString("t"), o.optString("i"), o.optString("r")));
@@ -104,7 +133,7 @@ public class Homework {
                     String subj = o.optString("subject_name", "").trim();
                     String ready = o.optString("plan_ready_date", "");
                     if (text.isEmpty() || ready.isEmpty()) continue;
-                    if (!seen.add(id + "|" + ready)) continue;
+                    if (!seen.add(id + "|" + subj + "|" + text + "|" + ready)) continue;
                     out.put(new JSONObject().put("id", id).put("s", subj).put("t", text)
                             .put("i", o.optString("issue_date", "")).put("r", ready));
                 }
@@ -124,7 +153,21 @@ public class Homework {
 
     // ---------- загрузка (фоновый поток!) ----------
     /** Запрашивает ДЗ с сервера, используя сессию Госуслуг из WebView. Возвращает текст статуса. */
-    public static String sync(Context c) {
+    public static String sync(Context c) { return sync(c, true); }
+
+    /** publish=false — из виджета (лимит времени goAsync): публикацию догонит приложение при входе. */
+    public static String sync(Context c, boolean publish) {
+        if (!busy.compareAndSet(false, true)) return status(c);
+        try {
+            String r = syncNow(c);
+            if (publish && Sync.isAuthor(c) && r.startsWith("Обновлено")) Sync.publishHomework(c);   // только если содержимое изменилось
+            return r;
+        } finally { busy.set(false); }
+    }
+
+    private static final java.util.concurrent.atomic.AtomicBoolean busy = new java.util.concurrent.atomic.AtomicBoolean();
+
+    private static String syncNow(Context c) {
         String cookie = null;
         try { cookie = CookieManager.getInstance().getCookie(HOST); } catch (Exception ignored) { }
         if (cookie == null || cookie.isEmpty()) { fail(c, "Нужно войти через Госуслуги"); return status(c); }
@@ -190,14 +233,17 @@ public class Homework {
         String x = s.toLowerCase().trim().replace('ё', 'е');
         x = x.replace("англ. яз.", "английский язык").replace("англ.яз.", "английский язык")
                 .replace("физическая культура", "физкультура").replace("технология", "труд")
-                .replace("изобразительное искусство", "изо").replace("разговоры о важном", "ров");
+                .replace("изобразительное искусство", "изо")
+                .replace("рус. яз.", "русский язык").replace("русск. яз.", "русский язык").replace("рус.яз.", "русский язык")
+                .replace("лит-ра", "литература").replace("лит.", "литература")
+                .replace("матем.", "математика").replace("информ.", "информатика").replace("разговоры о важном", "ров");
         return x;
     }
 
     static boolean sameSubject(String a, String b) {
         String x = norm(a), y = norm(b);
         if (x.isEmpty() || y.isEmpty()) return false;
-        return x.equals(y) || x.contains(y) || y.contains(x);
+        return x.equals(y);
     }
 
     /** Все ДЗ, заданные на эту дату (то есть к уроку в этот день). */

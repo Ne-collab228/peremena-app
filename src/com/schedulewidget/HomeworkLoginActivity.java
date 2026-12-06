@@ -56,7 +56,9 @@ public class HomeworkLoginActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
                 String sc = u.getScheme();
-                if ("http".equals(sc) || "https".equals(sc)) return false;
+                String host = u.getHost() == null ? "" : u.getHost().toLowerCase(java.util.Locale.ROOT);
+                // JS-мост HW доступен только страницам Госуслуг; всё остальное — во внешний браузер
+                if ("https".equals(sc) && (host.equals("gosuslugi.ru") || host.endsWith(".gosuslugi.ru"))) return false;
                 try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
                 return true;
             }
@@ -103,6 +105,7 @@ public class HomeworkLoginActivity extends Activity {
             final int n = Homework.ingest(HomeworkLoginActivity.this, studentId, json);
             if (n < 0) { setInfo("Не удалось разобрать ответ сервера"); return; }
             done = true;
+            if (Sync.isAuthor(HomeworkLoginActivity.this)) Sync.publishHomework(HomeworkLoginActivity.this);   // поток моста — не главный
             ScheduleWidget.updateAll(getApplicationContext());
             runOnUiThread(() -> {
                 setInfo("Готово! Заданий: " + n);
