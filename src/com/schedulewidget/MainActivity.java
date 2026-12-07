@@ -89,7 +89,6 @@ public class MainActivity extends Activity {
         top.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 16), 0);
         title = Ui.text(this, Ui.style == 1 ? "ПЕРЕМЕНА●" : "Перемена", Ui.style == 1 ? 26 : 34, Ui.TEXT, true);
         if (Ui.style == 1) {
-            title.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
             title.setLetterSpacing(0.08f);
             android.text.SpannableString ts = new android.text.SpannableString(title.getText());
             ts.setSpan(new android.text.style.ForegroundColorSpan(0xFFD71921), ts.length() - 1, ts.length(), 0);
@@ -150,7 +149,9 @@ public class MainActivity extends Activity {
         hBar.setProgressDrawable(getDrawable(R.drawable.bar));
         head.addView(hBar, Ui.margins(this, Ui.lp(-1, Ui.dp(this, 4)), 0, 12, 0, 0));
         styleHero(false);
-        page.addView(head, Ui.margins(this, Ui.lp(-1, -2), 16, 0, 16, 0));
+        heroGlass = GlassBackdrop.create(this, bg, 28, 0, 0.6f);   // настоящее стекло: размывает живой фон за карточкой
+        heroGlass.addView(head, new FrameLayout.LayoutParams(-1, -2));
+        page.addView(heroGlass, Ui.margins(this, Ui.lp(-1, -2), 16, 0, 16, 0));
 
         // ----- полоска дней (стеклянная капсула) -----
         chips = new LinearLayout(this);
@@ -170,8 +171,58 @@ public class MainActivity extends Activity {
         root.addView(sv, new FrameLayout.LayoutParams(-1, -1));
 
         // ----- плавающая стеклянная панель вкладок со скользящим индикатором -----
-        tabBar = new FrameLayout(this);
-        tabBar.setBackground(Glass.panel(this, 32, 0, 0.8f));
+        final int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+        tabBar = new FrameLayout(this) {
+            float x0, base;
+            boolean moved;
+            android.view.VelocityTracker tv;
+
+            @Override public boolean onInterceptTouchEvent(android.view.MotionEvent e) {
+                if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) { x0 = e.getRawX(); moved = false; }
+                else if (e.getActionMasked() == android.view.MotionEvent.ACTION_MOVE && Math.abs(e.getRawX() - x0) > slop) {
+                    base = tab * tabW;   // начинаем тащить индикатор от текущей вкладки
+                    tabInd.animate().cancel();
+                    tv = android.view.VelocityTracker.obtain();
+                    return true;
+                }
+                return false;
+            }
+
+            @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN: return true;
+                    case android.view.MotionEvent.ACTION_MOVE: {
+                        if (tv == null) {
+                            if (Math.abs(e.getRawX() - x0) <= slop) return true;   // дрожание пальца — это тап, а не перетаскивание
+                            tv = android.view.VelocityTracker.obtain(); base = tab * tabW;
+                        }
+                        tv.addMovement(e);
+                        moved = true;
+                        float x = Math.max(0, Math.min(tabW, base + (e.getRawX() - x0)));
+                        tabInd.setTranslationX(x);
+                        float f = x / tabW;   // подписи плавно перекрашиваются за индикатором
+                        tabSched.setTextColor(mixColor(0xFFFFFFFF, Ui.MUTED, f));
+                        tabSet.setTextColor(mixColor(Ui.MUTED, 0xFFFFFFFF, f));
+                        return true;
+                    }
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL: {
+                        float vx = 0;
+                        if (tv != null) { tv.addMovement(e); tv.computeCurrentVelocity(1000); vx = tv.getXVelocity(); tv.recycle(); tv = null; }
+                        if (!moved) return true;
+                        float x = tabInd.getTranslationX();
+                        float fv = 900 * getResources().getDisplayMetrics().density / 2.75f;
+                        int target = (vx > fv) ? 1 : (vx < -fv) ? 0 : (x > tabW / 2f ? 1 : 0);
+                        if (e.getActionMasked() == android.view.MotionEvent.ACTION_CANCEL) target = tab;
+                        tabInd.setTag(-1);   // заставит render() доанимировать индикатор из текущей позиции
+                        if (target != tab) { tab = target; render(); }
+                        else updateTabs();   // вернулись на ту же вкладку: просто доанимировать индикатор, без пересборки экрана
+                        return true;
+                    }
+                    default: return true;
+                }
+            }
+        };
         tabInd = new View(this);
         tabInd.setBackground(Glass.panel(this, 26, Ui.ACCENT, 0.85f));
         final int tw = Ui.dp(this, 150), th = Ui.dp(this, 52), pad = Ui.dp(this, 5);
@@ -190,22 +241,31 @@ public class MainActivity extends Activity {
         tabBar.addView(tabs, new FrameLayout.LayoutParams(-2, -2));
         FrameLayout.LayoutParams tbp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         tbp.bottomMargin = Ui.dp(this, 18);
-        root.addView(tabBar, tbp);
+        tabGlass = GlassBackdrop.create(this, bg, 32, 0, 0.8f).addSource(sv);   // стекло размывает и контент под панелью
+        tabGlass.addView(tabBar, new FrameLayout.LayoutParams(-2, -2));
+        root.addView(tabGlass, tbp);
         tabW = tw;
 
         // подложка под строкой состояния: текст при прокрутке не налезает на часы и иконки
         scrim = new View(this);
-        root.addView(scrim, root.indexOfChild(tabBar), new FrameLayout.LayoutParams(-1, Ui.dp(this, 40), Gravity.TOP));
+        root.addView(scrim, root.indexOfChild(tabGlass), new FrameLayout.LayoutParams(-1, Ui.dp(this, 40), Gravity.TOP));
         updateScrim(0);
+        // подложка под нижней панелью: контент гаснет и не просвечивает сквозь вкладки
+        scrimBottom = new View(this);
+        root.addView(scrimBottom, root.indexOfChild(tabGlass), new FrameLayout.LayoutParams(-1, Ui.dp(this, 140), Gravity.BOTTOM));
+        scrimBottom.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x00000000 | (Ui.BG & 0xFFFFFF), ((Build.VERSION.SDK_INT >= 31 ? 0x70 : 0xE8) << 24) | (Ui.BG & 0xFFFFFF)}));   // с настоящим размытием подложка слабее
 
         root.setOnApplyWindowInsetsListener((v, ins) -> {
             int t = ins.getSystemWindowInsetTop(), bt = ins.getSystemWindowInsetBottom();
             topBar.setPadding(Ui.dp(this, 20), t, Ui.dp(this, 16), 0);
-            ((FrameLayout.LayoutParams) tabBar.getLayoutParams()).bottomMargin = Ui.dp(this, 14) + bt;
-            tabBar.requestLayout();
+            ((FrameLayout.LayoutParams) tabGlass.getLayoutParams()).bottomMargin = Ui.dp(this, 14) + bt;
+            tabGlass.requestLayout();
             list.setPadding(Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 16), Ui.dp(this, 96) + bt);
             sv.setPadding(ins.getSystemWindowInsetLeft(), 0, ins.getSystemWindowInsetRight(), 0);   // в альбомной ориентации не уходим под боковые кнопки
             updateScrim(t);
+            scrimBottom.getLayoutParams().height = Ui.dp(this, 130) + bt;
+            scrimBottom.requestLayout();
             return ins;
         });
         if (Build.VERSION.SDK_INT >= 29) {   // свайп вправо от края — листание дня, а не системное «назад»
@@ -220,7 +280,24 @@ public class MainActivity extends Activity {
         Anim.fadeInIfNeeded(this);
     }
 
-    View scrim;
+    /** Индикатор и подписи вкладок по текущему tab (без пересборки содержимого). */
+    void updateTabs() {
+        tabSched.setTextColor(tab == 0 ? 0xFFFFFFFF : Ui.MUTED);
+        tabSet.setTextColor(tab == 1 ? 0xFFFFFFFF : Ui.MUTED);
+        if (tabInd.getTag() == null || (Integer) tabInd.getTag() != tab) {
+            tabInd.setTag(tab);
+            tabInd.animate().translationX(tab * tabW).setDuration(520).setInterpolator(Glass.spring(0.66f)).start();
+        }
+    }
+
+    View scrim, scrimBottom;
+
+    static int mixColor(int a, int b, float f) {
+        int r = (int) (((a >> 16) & 255) * (1 - f) + ((b >> 16) & 255) * f), g = (int) (((a >> 8) & 255) * (1 - f) + ((b >> 8) & 255) * f),
+                bl = (int) ((a & 255) * (1 - f) + (b & 255) * f);
+        return 0xFF000000 | (r << 16) | (g << 8) | bl;
+    }
+
 
     void updateScrim(int inset) {
         int hpx = inset + Ui.dp(this, 14);
@@ -235,12 +312,13 @@ public class MainActivity extends Activity {
     ScrollView sv;
     TextView title;
     FrameLayout tabBar;
+    GlassBackdrop tabGlass, heroGlass;
     View tabInd;
     int tabW;
 
     /** Оформление карточки «что сейчас»: стекло, а в обед — горячее оранжевое стекло с белым текстом. */
     void styleHero(boolean lunch) {
-        if (lunch) head.setBackgroundResource(R.drawable.bg_fire_head); else head.setBackground(Glass.panel(this, 28, 0, 0.6f));
+        if (lunch) head.setBackgroundResource(R.drawable.bg_fire_head); else head.setBackground(null);   // стекло рисует heroGlass
         head.setPadding(Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 20), Ui.dp(this, 16));
         int main = lunch ? 0xFFFFFFFF : Ui.TEXT, sub = lunch ? 0xE6FFFFFF : Ui.MUTED;
         hLabel.setTextColor(sub); hMain.setTextColor(main); hSub.setTextColor(sub); hTimer.setTextColor(main); hCap.setTextColor(sub);
@@ -349,6 +427,7 @@ public class MainActivity extends Activity {
         super.onResume();
         bg.setActive(true);
         bg.poke();
+        ScheduleWidget.updateAll(this);   // тема виджета может зависеть от системной светлой/тёмной
         View dec = getWindow().getDecorView();   // если пересоздание после затухания не случилось — вернуть экран
         if (dec.getAlpha() < 1f && !Anim.fadeInNext) { dec.animate().cancel(); dec.setAlpha(1f); recreate(); }
         visible = true;
@@ -426,7 +505,7 @@ public class MainActivity extends Activity {
 
         if (pvBox != null) {
             WStyle ws = WStyle.get(this);
-            String sig = s.label + "|" + s.main + "|" + s.sub + "|" + s.cap + "|" + ws.c1 + "," + ws.c2 + "," + ws.alpha + "," + ws.scale;
+            String sig = s.label + "|" + s.main + "|" + s.sub + "|" + s.cap + "|" + ws.c1 + "," + ws.c2 + "," + ws.alpha + "," + ws.scale + "," + ws.theme + "," + ws.light + "," + ((s.target - now) / 60000);
             if (!sig.equals(pvSig)) {
                 pvSig = sig;
                 RemoteViews rv = ScheduleWidget.build(this, 0, now, s);
@@ -686,7 +765,6 @@ public class MainActivity extends Activity {
     void addSection(String s) {
         TextView h = Ui.text(this, s.toUpperCase(new java.util.Locale("ru")), 12, Ui.MUTED, true);
         h.setLetterSpacing(Ui.style == 1 ? 0.12f : 0.06f);
-        if (Ui.style == 1) h.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
         list.addView(h, Ui.margins(this, Ui.lp(-2, -2), 14, 20, 0, 7));
     }
 
@@ -715,26 +793,38 @@ public class MainActivity extends Activity {
         android.widget.HorizontalScrollView tilesScroll = new android.widget.HorizontalScrollView(this);
         tilesScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout tiles = new LinearLayout(this);
-        for (int i = 0; i < WStyle.NAMES.length; i++) {
-            final int th = i;
-            boolean on = ws.theme == i;
-            TextView d = Ui.text(this, on ? "✓" : (i == WStyle.CUSTOM ? "🎨" : ""), 16, 0xFFFFFFFF, true);
+        int tw = Ui.dp(this, 64), thh = Ui.dp(this, 46);
+        int sc1 = WStyle.sp(this).getInt("c1", 0xFF667788), sc2 = WStyle.sp(this).getInt("c2", 0xFF334455);
+        for (int oi = 0; oi < WStyle.ORDER.length; oi++) {
+            final int th = WStyle.ORDER[oi];
+            boolean on = ws.theme == th;
+            WStyle tws = th == WStyle.CUSTOM && ws.theme == WStyle.CUSTOM ? ws : WStyle.make(this, th, sc1, sc2);
+            TextView d = Ui.text(this, th == WStyle.CUSTOM && !on ? "🎨" : "Aa", th == WStyle.CUSTOM && !on ? 16 : 15, tws.tx.main, true);
             d.setGravity(Gravity.CENTER);
-            int c1 = i == WStyle.CUSTOM ? (ws.theme == WStyle.CUSTOM ? ws.c1 : WStyle.sp(this).getInt("c1", 0xFF667788)) : WStyle.PRESETS[i][0];
-            int c2 = i == WStyle.CUSTOM ? (ws.theme == WStyle.CUSTOM ? ws.c2 : WStyle.sp(this).getInt("c2", 0xFF334455)) : WStyle.PRESETS[i][1];
-            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{c1, c2});
-            g.setCornerRadius(Ui.dp(this, 12));
-            g.setStroke(Ui.dp(this, 1), Ui.HINT);
-            d.setBackground(g);
-            d.setContentDescription(WStyle.NAMES[i]);
-            d.setAlpha(on ? 1f : 0.75f);
-            d.setOnClickListener(x -> {
+            d.setBackground(new android.graphics.drawable.BitmapDrawable(getResources(), tws.tile(160, 112)));
+            d.setContentDescription(WStyle.NAMES[th]);
+            TextView nm = Ui.text(this, WStyle.NAMES[th], 10, on ? Ui.TEXT : Ui.MUTED, on);
+            nm.setGravity(Gravity.CENTER);
+            nm.setSingleLine();
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setPadding(Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3));
+            if (on) {
+                GradientDrawable og = new GradientDrawable();
+                og.setCornerRadius(Ui.dp(this, 14));
+                og.setStroke(Ui.dp(this, 2), Ui.ACCENT_TEXT);
+                cell.setBackground(og);
+            }
+            cell.addView(d, new LinearLayout.LayoutParams(tw, thh));
+            cell.addView(nm, Ui.margins(this, new LinearLayout.LayoutParams(tw, -2), 0, 3, 0, 0));
+            cell.setOnClickListener(x -> {
                 if (th == WStyle.CUSTOM) { customColors(); return; }
                 WStyle.putTheme(this, th);
                 ScheduleWidget.updateAll(this);
                 render();
             });
-            tiles.addView(d, Ui.margins(this, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 40)), 0, 0, 6, 0));
+            tiles.addView(cell, Ui.margins(this, new LinearLayout.LayoutParams(-2, -2), 0, 0, 4, 0));
         }
         tilesScroll.addView(tiles);
         list.addView(tilesScroll, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 6));

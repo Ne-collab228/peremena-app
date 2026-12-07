@@ -43,8 +43,26 @@ public class ScheduleWidget extends AppWidgetProvider {
         return PendingIntent.getBroadcast(c, 1, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    /** Отдельный (не будящий) будильник на смену минуты точечного таймера Nothing; свой requestCode, чтобы не трогать tickIntent. */
+    static PendingIntent dotIntent(Context c) {
+        Intent i = new Intent(c, ScheduleWidget.class).setAction(TICK);
+        return PendingIntent.getBroadcast(c, 2, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    static void cancelDotAlarm(Context c) {
+        ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(dotIntent(c));
+    }
+
+    static void scheduleDot(Context c, long at) {
+        AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        PendingIntent pi = dotIntent(c);
+        if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExact(AlarmManager.RTC, at, pi);
+        else am.set(AlarmManager.RTC, at, pi);
+    }
+
     static void cancelAlarm(Context c) {
         ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(tickIntent(c));
+        cancelDotAlarm(c);
     }
 
     static void schedule(Context c, long at) {
@@ -67,12 +85,17 @@ public class ScheduleWidget extends AppWidgetProvider {
         long now = System.currentTimeMillis();
         Schedule.State st = Schedule.compute(c, now);
         for (int id : a) m.updateAppWidget(id, build(c, id, now, st));
-        for (int id : b) m.updateAppWidget(id, buildRoom(c, now, st));
-        for (int id : d) m.updateAppWidget(id, buildDay(c, now, st));
+        for (int id : b) m.updateAppWidget(id, buildRoom(c, id, now, st));
+        for (int id : d) m.updateAppWidget(id, buildDay(c, id, now, st));
         Notifier.run(c, st, now);
         if (a.length + b.length + d.length == 0 && !Notifier.wanted(c)) { cancelAlarm(c); return; }
         long at = Math.min(Math.min(st.nextEvent, Notifier.nextNotify(c, now)), Schedule.atMinute(st.cal, 1, 0));
         schedule(c, at + 500);
+        // точечный таймер Nothing меняется раз в минуту, а не на конец урока
+        if (a.length > 0 && WStyle.get(c).theme == 1 && !st.lunch && !st.empty && !st.noTimer) {
+            long rem = Math.max(1, st.target - now);
+            scheduleDot(c, now + ((rem - 1) % 60000) + 1);
+        } else cancelDotAlarm(c);
     }
 
     static PendingIntent openApp(Context c) {
@@ -90,11 +113,18 @@ public class ScheduleWidget extends AppWidgetProvider {
     static final int SP = android.util.TypedValue.COMPLEX_UNIT_SP;
 
     /** Виджет «Кабинет» 2×1: огромный номер кабинета текущего/следующего урока. */
-    static RemoteViews buildRoom(Context c, long now, Schedule.State st) {
+    static RemoteViews buildRoom(Context c, int id, long now, Schedule.State st) {
         WStyle ws = WStyle.get(c);
         RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget_room);
         if (st.lunch) { rv.setImageViewBitmap(R.id.bg, WStyle.gradient(0xFFFF2D00, 0xFFFFB300)); rv.setInt(R.id.bg, "setImageAlpha", 255); }
-        else { rv.setImageViewBitmap(R.id.bg, ws.bitmap()); rv.setInt(R.id.bg, "setImageAlpha", 255 * ws.alpha / 100); }
+        else { rv.setImageViewBitmap(R.id.bg, ws.bitmap(c, id, 320, 160)); rv.setInt(R.id.bg, "setImageAlpha", ws.bgAlpha()); }
+        WStyle.Tx t = st.lunch ? WStyle.Tx.DARK : ws.tx;
+        rv.setTextColor(R.id.roomcap, st.lunch ? t.cap : t.hot);
+        rv.setTextColor(R.id.room, t.main);
+        rv.setTextColor(R.id.main, t.main);
+        rv.setTextColor(R.id.timer, t.main);
+        rv.setTextColor(R.id.cap, t.cap);
+        rv.setInt(R.id.div, "setBackgroundColor", t.div);
         float k = ws.scale / 100f;
         String room = st.empty ? "—" : st.lunch ? "🍽" : st.focusRoom.isEmpty() ? "—" : st.focusRoom;
         rv.setTextViewText(R.id.room, room);
@@ -110,11 +140,16 @@ public class ScheduleWidget extends AppWidgetProvider {
     }
 
     /** Виджет «Весь день»: уроки с временем, кабинетами и ДЗ; идущий урок подсвечен. */
-    static RemoteViews buildDay(Context c, long now, Schedule.State st) {
+    static RemoteViews buildDay(Context c, int id, long now, Schedule.State st) {
         WStyle ws = WStyle.get(c);
         RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget_day);
-        rv.setImageViewBitmap(R.id.bg, ws.bitmap(360, 300));
-        rv.setInt(R.id.bg, "setImageAlpha", 255 * ws.alpha / 100);
+        rv.setImageViewBitmap(R.id.bg, ws.bitmap(c, id, 360, 300));
+        WStyle.Tx t = ws.tx;
+        rv.setTextColor(R.id.title, t.main);
+        rv.setTextColor(R.id.cap, t.cap);
+        rv.setTextColor(R.id.timer, t.main);
+        rv.setInt(R.id.div, "setBackgroundColor", t.div);
+        rv.setInt(R.id.bg, "setImageAlpha", ws.bgAlpha());
         float k = ws.scale / 100f;
         Calendar cal = Calendar.getInstance();
         cal.setTimeInMillis(now);
@@ -153,7 +188,7 @@ public class ScheduleWidget extends AppWidgetProvider {
             if (!hw.isEmpty()) sb.append("  📝 ").append(hw);
             rv.setTextViewText(rows[i], sb.toString());
             rv.setTextViewTextSize(rows[i], SP, 12 * k);
-            rv.setTextColor(rows[i], cur ? 0xFFFFE066 : past ? 0x80FFFFFF : 0xFFFFFFFF);
+            rv.setTextColor(rows[i], cur ? t.hot : past ? t.past : t.main);
             rv.setViewVisibility(rows[i], View.VISIBLE);
         }
         rv.setOnClickPendingIntent(R.id.root, openApp(c));
@@ -167,9 +202,20 @@ public class ScheduleWidget extends AppWidgetProvider {
             rv.setImageViewBitmap(R.id.bg, WStyle.gradient(0xFFFF2D00, 0xFFFFB300));   // ОБЕД = огонь
             rv.setInt(R.id.bg, "setImageAlpha", 255);
         } else {
-            rv.setImageViewBitmap(R.id.bg, ws.bitmap());
-            rv.setInt(R.id.bg, "setImageAlpha", 255 * ws.alpha / 100);
+            rv.setImageViewBitmap(R.id.bg, ws.bitmap(c, id, 480, 150));
+            rv.setInt(R.id.bg, "setImageAlpha", ws.bgAlpha());
         }
+        WStyle.Tx t = st.lunch ? WStyle.Tx.DARK : ws.tx;
+        boolean lightBar = !st.lunch && ws.light;
+        rv.setTextColor(R.id.day, t.main);
+        rv.setTextColor(R.id.date, t.date);
+        rv.setTextColor(R.id.label, st.lunch ? t.cap : t.hot);
+        rv.setTextColor(R.id.main, t.main);
+        rv.setTextColor(R.id.sub, t.sub);
+        rv.setTextColor(R.id.hw, t.main);
+        rv.setTextColor(R.id.timer, t.main);
+        rv.setTextColor(R.id.cap, t.cap);
+        rv.setInt(R.id.div, "setBackgroundColor", t.div);
         float k = ws.scale / 100f;
         rv.setTextViewTextSize(R.id.day, android.util.TypedValue.COMPLEX_UNIT_SP, 20 * k);
         rv.setTextViewTextSize(R.id.date, android.util.TypedValue.COMPLEX_UNIT_SP, 10 * k);
@@ -195,16 +241,28 @@ public class ScheduleWidget extends AppWidgetProvider {
         rv.setViewVisibility(R.id.sub, hw.isEmpty() ? View.VISIBLE : View.GONE);   // на 1 ряд ДЗ и «далее» вместе не помещаются
         if (!hw.isEmpty()) rv.setTextViewText(R.id.hw, "📝 " + hw);
 
-        if (st.progress >= 0 && hw.isEmpty()) {
-            rv.setViewVisibility(R.id.bar, View.VISIBLE);
-            rv.setProgressBar(R.id.bar, 100, Math.max(0, Math.min(100, st.progress)), false);
-        } else rv.setViewVisibility(R.id.bar, View.INVISIBLE);
+        // полоска: RemoteViews не умеет красить ProgressBar до API 31, поэтому два готовых варианта (белый/тёмный)
+        boolean showBar = st.progress >= 0 && hw.isEmpty();
+        int pr = Math.max(0, Math.min(100, st.progress));
+        rv.setViewVisibility(R.id.bar, showBar && !lightBar ? View.VISIBLE : View.INVISIBLE);
+        rv.setViewVisibility(R.id.barDk, showBar && lightBar ? View.VISIBLE : View.INVISIBLE);
+        rv.setProgressBar(R.id.bar, 100, pr, false);
+        rv.setProgressBar(R.id.barDk, 100, pr, false);
 
         boolean hideTimer = st.empty || st.noTimer;
-        rv.setViewVisibility(R.id.timer, hideTimer ? View.GONE : View.VISIBLE);
+        // тема Nothing: «до конца урока» точечными цифрами (минуты, обновляется раз в минуту)
+        boolean dot = ws.theme == 1 && !st.lunch && !hideTimer;
+        rv.setViewVisibility(R.id.timer, hideTimer || dot ? View.GONE : View.VISIBLE);
+        rv.setViewVisibility(R.id.timerDot, dot ? View.VISIBLE : View.GONE);
+        if (dot) {
+            long mins = Math.max(0, (st.target - now + 59999) / 60000);
+            String ts = mins >= 60 ? (mins / 60) + ":" + (mins % 60 < 10 ? "0" : "") + (mins % 60) : String.valueOf(mins);
+            float dpx = c.getResources().getDisplayMetrics().density * 3f * k;
+            rv.setImageViewBitmap(R.id.timerDot, DotText.render(ts, dpx, mins <= 1 ? 0xFFD71921 : t.main));
+        }
         long base = SystemClock.elapsedRealtime() + (st.target - now);
         rv.setChronometerCountDown(R.id.timer, true);
-        rv.setChronometer(R.id.timer, base, null, !hideTimer);
+        rv.setChronometer(R.id.timer, base, null, !hideTimer && !dot);
 
         Intent open = new Intent(c, MainActivity.class);
         rv.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(c, 0, open,

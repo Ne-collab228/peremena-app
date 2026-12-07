@@ -14,7 +14,7 @@
             <Chronometer android:id="@+id/timer" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold"/>
         </LinearLayout>
-        <FrameLayout android:layout_width="match_parent" android:layout_height="1dp"
+        <FrameLayout android:id="@+id/div" android:layout_width="match_parent" android:layout_height="1dp"
             android:layout_marginTop="4dp" android:layout_marginBottom="2dp" android:background="#40FFFFFF"/>
         <TextView android:id="@+id/r0" android:layout_width="match_parent" android:layout_height="wrap_content"
             android:textColor="#FFFFFF" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" android:visibility="gone"

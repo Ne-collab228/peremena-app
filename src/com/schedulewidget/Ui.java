@@ -86,8 +86,35 @@ class Ui {
 
     static void setStyle(Context c, int s) { c.getSharedPreferences("ui", Context.MODE_PRIVATE).edit().putInt("style", s).apply(); }
 
-    /** Моноширинный шрифт для стилей Nothing и «Авиация». */
-    static boolean mono() { return style == 1 || style == 3; }
+    /** Шрифты стилей: res/font/f_*.ttf (обычный, жирный); у стиля 0 — системный. */
+    private static final int[][] FONTS = {
+        {0, 0},
+        {R.font.f_nothing, R.font.f_nothing_bold},
+        {R.font.f_black, R.font.f_black_bold},
+        {R.font.f_aviation, R.font.f_aviation_bold},
+        {R.font.f_ocean, R.font.f_ocean_bold},
+        {R.font.f_sunset, R.font.f_sunset_bold},
+        {R.font.f_forest, R.font.f_forest_bold},
+        {R.font.f_lilac, R.font.f_lilac_bold},
+        {R.font.f_cyber, R.font.f_cyber_bold},
+        {R.font.f_paper, R.font.f_paper_bold},
+        {R.font.f_glass, R.font.f_glass_bold},
+    };
+    private static final android.graphics.Typeface[][] FONT_CACHE = new android.graphics.Typeface[FONTS.length][2];
+
+    /** Шрифт текущего стиля; при любой ошибке — системный (синтетическая жирность). */
+    static synchronized android.graphics.Typeface typeface(Context c, boolean bold) {
+        int s = (style >= 0 && style < FONTS.length) ? style : 0, b = bold ? 1 : 0;
+        android.graphics.Typeface tf = FONT_CACHE[s][b];
+        if (tf == null) {
+            try {
+                if (FONTS[s][b] != 0) tf = c.getApplicationContext().getResources().getFont(FONTS[s][b]);
+            } catch (Throwable e) { tf = null; }
+            if (tf == null) tf = bold ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT;
+            FONT_CACHE[s][b] = tf;
+        }
+        return tf;
+    }
 
     /** Режим: 0 — как в системе, 1 — светлая, 2 — тёмная. */
     static int mode(Context c) { return c.getSharedPreferences("ui", Context.MODE_PRIVATE).getInt("mode", 0); }
@@ -131,7 +158,7 @@ class Ui {
         t.setText(s);
         t.setTextSize(sp);
         t.setTextColor(color);
-        t.setTypeface(mono() ? android.graphics.Typeface.MONOSPACE : null, bold ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        t.setTypeface(typeface(c, bold));
         return t;
     }
 

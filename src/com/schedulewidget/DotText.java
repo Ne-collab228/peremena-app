@@ -88,4 +88,22 @@ class DotText extends View {
                 if (gl.charAt(k) == '1') cv.drawCircle((i * 6 + k % 5 + 0.5f) * dot, (k / 5 + 0.5f) * dot, r, p);
         }
     }
+
+    /** Готовый Bitmap с точечным текстом (цифры и «:») для виджетов; шаг сетки dot — px. */
+    static android.graphics.Bitmap render(String text, float dot, int color) {
+        int n = Math.max(1, text.length());
+        int w = (int) Math.ceil((n * 6 - 1) * dot) + 2, h = (int) Math.ceil(7 * dot) + 2;
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(b);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(color);
+        float r = dot * 0.4f;
+        for (int i = 0; i < text.length(); i++) {
+            String gl = G.get(text.charAt(i));
+            if (gl == null) continue;
+            for (int q = 0; q < 35; q++)
+                if (gl.charAt(q) == '1') cv.drawCircle(1 + (i * 6 + q % 5 + 0.5f) * dot, 1 + (q / 5 + 0.5f) * dot, r, p);
+        }
+        return b;
+    }
 }

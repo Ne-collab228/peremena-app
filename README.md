@@ -92,3 +92,20 @@ VER=1.5 VCODE=6 bash build.sh
 - На Honor/Xiaomi будильники и уведомления могут задерживаться, пока приложению не разрешён автозапуск.
 - Расписание и ДЗ обновляются только при открытии приложения, фоновых проверок нет.
 - QR и вход через Госуслуги проверены не на всех устройствах.
+
+## Шрифты
+
+У каждого стиля (кроме «Обычного» — системный Roboto) свой шрифт из `res/font/` (подмножество Latin + кириллица + пунктуация, статические Regular/Bold; все под SIL Open Font License 1.1, https://openfontlicense.org). Шрифты взяты из репозитория google/fonts; изменения — только сабсет и фиксация осей вариативных шрифтов. Выбор шрифта по стилю — `Ui.typeface()`.
+
+| Стиль | Шрифт | Автор | Лицензия |
+|---|---|---|---|
+| 1 Nothing | Handjet (ELGR=2, ELSH=16, точечная матрица; 500/800) | The Handjet Project Authors (Rosetta) | OFL 1.1 |
+| 2 Чёрный | Manrope | The Manrope Project Authors (Михаил Шаранда) | OFL 1.1 |
+| 3 Авиация | IBM Plex Mono | IBM Corp. | OFL 1.1 |
+| 4 Океан | Nunito | The Nunito Project Authors (Vernon Adams) | OFL 1.1 |
+| 5 Закат | Rubik | The Rubik Project Authors (Hubert & Fischer) | OFL 1.1 |
+| 6 Лес | Lora | The Lora Project Authors (Cyreal) | OFL 1.1 |
+| 7 Сирень | Philosopher | The Philosopher Project Authors (Jovanny Lemonad) | OFL 1.1 |
+| 8 Киберпанк | Exo 2 | The Exo 2 Project Authors (Natanael Gama) | OFL 1.1 |
+| 9 Бумага | Caveat | The Caveat Project Authors (Impallari Type) | OFL 1.1 |
+| 10 Стекло | Onest | The Onest Project Authors | OFL 1.1 |

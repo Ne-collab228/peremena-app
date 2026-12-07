@@ -14,7 +14,7 @@
             <TextView android:id="@+id/date" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:textColor="#CCFFFFFF" android:textSize="10sp" android:text="2 дек"/>
         </LinearLayout>
-        <FrameLayout android:layout_width="1dp" android:layout_height="match_parent"
+        <FrameLayout android:id="@+id/div" android:layout_width="1dp" android:layout_height="match_parent"
             android:layout_marginTop="12dp" android:layout_marginBottom="12dp" android:background="#40FFFFFF"/>
         <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
             android:orientation="vertical" android:layout_marginLeft="10dp">
@@ -26,14 +26,21 @@
                 android:textColor="#D9FFFFFF" android:textSize="11sp" android:maxLines="1" android:ellipsize="end" android:text="Далее"/>
             <TextView android:id="@+id/hw" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:textColor="#FFFFFF" android:textSize="10sp" android:maxLines="1" android:ellipsize="end" android:visibility="gone"/>
-            <ProgressBar android:id="@+id/bar" style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent" android:layout_height="3dp" android:layout_marginTop="4dp"
-                android:max="100" android:progress="0" android:progressDrawable="@drawable/bar"/>
+            <FrameLayout android:layout_width="match_parent" android:layout_height="3dp" android:layout_marginTop="4dp">
+                <ProgressBar android:id="@+id/bar" style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent" android:layout_height="3dp"
+                    android:max="100" android:progress="0" android:progressDrawable="@drawable/bar"/>
+                <ProgressBar android:id="@+id/barDk" style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent" android:layout_height="3dp" android:visibility="invisible"
+                    android:max="100" android:progress="0" android:progressDrawable="@drawable/bar_dk"/>
+            </FrameLayout>
         </LinearLayout>
         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:orientation="vertical" android:gravity="center_horizontal" android:layout_marginLeft="8dp">
             <Chronometer android:id="@+id/timer" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:textColor="#FFFFFF" android:textSize="20sp" android:textStyle="bold"/>
+            <ImageView android:id="@+id/timerDot" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:visibility="gone" android:scaleType="center"/>
             <TextView android:id="@+id/cap" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:textColor="#B3FFFFFF" android:textSize="9sp" android:text="до перемены"/>
         </LinearLayout>
