@@ -130,14 +130,15 @@ public class MainActivity extends Activity {
 
         // ----- вкладки -----
         LinearLayout tabs = new LinearLayout(this);
-        tabs.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), 0);
+        tabs.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 10));
+        tabs.setBackground(Ui.round(this, Ui.CARD, 0));
+        tabs.setElevation(Ui.dp(this, 8));
         tabSched = Ui.pill(this, "📅 Расписание", Ui.ACCENT, 0xFFFFFFFF);
-        tabSet = Ui.pill(this, "⚙ Настройки", Ui.CARD, Ui.MUTED);
+        tabSet = Ui.pill(this, "⚙ Настройки", Ui.BADGE_OFF, Ui.MUTED);
         tabSched.setOnClickListener(v -> { if (tab != 0) { tab = 0; render(); } });
         tabSet.setOnClickListener(v -> { if (tab != 1) { tab = 1; render(); } });
         tabs.addView(tabSched, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 0, 0, 4, 0));
         tabs.addView(tabSet, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 4, 0, 0, 0));
-        page.addView(tabs);
 
         // ----- выбор дня (только на вкладке расписания) -----
         chips = new LinearLayout(this);
@@ -152,11 +153,63 @@ public class MainActivity extends Activity {
         page.addView(list);
         sv.addView(page);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+        View sep = new View(this);
+        sep.setBackgroundColor(Ui.BADGE_OFF);
+        root.addView(sep, new LinearLayout.LayoutParams(-1, Ui.dp(this, 1)));
+        root.addView(tabs);   // нижняя навигация: большие кнопки под большим пальцем
         setContentView(root);
+        if (Build.VERSION.SDK_INT >= 29) {   // свайп вправо от края — листание дня, а не системное «назад»
+            sv.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
+                int h = Math.min(bt - t, Ui.dp(this, 200)), e = Ui.dp(this, 24);
+                v.setSystemGestureExclusionRects(java.util.Arrays.asList(new android.graphics.Rect(0, 0, e, h), new android.graphics.Rect(r - l - e, 0, r - l, h)));
+            });
+        }
         Anim.fadeInIfNeeded(this);
     }
 
     static volatile boolean visible;
+
+    // ---------- свайп между днями ----------
+    private android.view.GestureDetector swipe;
+
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        if (swipe == null) {
+            final float minDx = Ui.dp(this, 64);
+            final float minV = android.view.ViewConfiguration.get(this).getScaledMinimumFlingVelocity() * 4;
+            swipe = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
+                @Override public boolean onFling(android.view.MotionEvent e1, android.view.MotionEvent e2, float vx, float vy) {
+                    if (e1 == null || tab != 0) return false;
+                    float dx = e2.getX() - e1.getX(), dy = e2.getY() - e1.getY();
+                    if (Math.abs(dx) < minDx || Math.abs(dx) < Math.abs(dy) * 1.6f || Math.abs(vx) < minV) return false;
+                    swipeDay(dx < 0 ? 1 : -1);
+                    return true;
+                }
+            });
+        }
+        boolean fl = swipe.onTouchEvent(ev);
+        if (fl && ev.getActionMasked() == android.view.MotionEvent.ACTION_UP) {   // свайп не должен ещё и «нажимать» то, что под пальцем
+            android.view.MotionEvent c = android.view.MotionEvent.obtain(ev);
+            c.setAction(android.view.MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(c);
+            c.recycle();
+            return true;
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    /** Листает день вперёд (1) или назад (-1); на краях недели список «пружинит». */
+    void swipeDay(int dir) {
+        int n = sel + dir;
+        if (n < 0 || n > 5) {
+            float d = Ui.dp(this, 22) * -dir;
+            list.animate().translationX(d).setDuration(110).setInterpolator(new android.view.animation.DecelerateInterpolator()).withEndAction(
+                    () -> list.animate().translationX(0f).setDuration(220).setInterpolator(new android.view.animation.OvershootInterpolator(2f)).start()).start();
+            return;
+        }
+        sel = n;
+        render();
+        Anim.slideIn(list, dir);
+    }
 
     @Override protected void onResume() {
         super.onResume();
@@ -175,6 +228,7 @@ public class MainActivity extends Activity {
         visible = false;
         handler.removeCallbacks(tick);
         stopPulse();
+        DayView.cancel(this);
     }
 
     void stopPulse() {
@@ -248,9 +302,9 @@ public class MainActivity extends Activity {
     // ---------- общий рендер ----------
     void render() {
         stopPulse();
-        tabSched.setBackground(Ui.round(this, tab == 0 ? Ui.ACCENT : Ui.CARD, 18));
+        tabSched.setBackground(Ui.round(this, tab == 0 ? Ui.ACCENT : Ui.BADGE_OFF, 18));
         tabSched.setTextColor(tab == 0 ? 0xFFFFFFFF : Ui.MUTED);
-        tabSet.setBackground(Ui.round(this, tab == 1 ? Ui.ACCENT : Ui.CARD, 18));
+        tabSet.setBackground(Ui.round(this, tab == 1 ? Ui.ACCENT : Ui.BADGE_OFF, 18));
         tabSet.setTextColor(tab == 1 ? 0xFFFFFFFF : Ui.MUTED);
         chips.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
         list.removeAllViews();
@@ -296,133 +350,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    void renderDay() {
-        buildChips();
-        final Calendar date = Schedule.nextDate(sel);
-        final int[][] t = Schedule.timesFor(this, date);
-        Calendar nowC = Calendar.getInstance();
-        boolean isToday = Schedule.dowOf(nowC) == sel;
-        int minNow = Schedule.minOf(nowC);
-
-        TextView title = Ui.text(this, Schedule.DAY_FULL[sel] + " · " + Schedule.dateLabel(date)
-                + (Schedule.hasTimesOverride(this, date) ? " · звонки изменены" : ""), 14, Ui.MUTED, true);
-        LinearLayout titleRow = new LinearLayout(this);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        final boolean dev = DevMode.on(this);
-        if (dev) {
-            TextView special = Ui.pill(this, "Особый день…", Ui.CARD_RUN, Ui.ACCENT_TEXT);
-            special.setOnClickListener(v -> specialDay());
-            titleRow.addView(special);
-        }
-        list.addView(titleRow, Ui.margins(this, Ui.lp(-1, -2), 6, 6, 0, 8));
-
-        String vacName = Schedule.vacationAt(this, date);
-        if (vacName != null) {
-            TextView vb = Ui.text(this, "🏖 " + vacName + " — в этот день уроков нет", 13, 0xFFE07B00, true);
-            vb.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
-            vb.setBackground(Ui.round(this, Ui.CARD, 12));
-            list.addView(vb, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 8));
-        }
-
-        // какие слоты показывать: действующие уроки и отменённые на эту дату
-        List<Integer> slots = new ArrayList<>();
-        for (int i = 0; i < 8; i++) {
-            String eff = Schedule.effective(this, date, i);
-            if (!eff.isEmpty() || (Schedule.hasOverride(this, date, i) && !Schedule.baseName(this, sel, i).isEmpty())) slots.add(i);
-        }
-        Collections.sort(slots, (x, y) -> t[x][0] != t[y][0] ? Integer.compare(t[x][0], t[y][0]) : Integer.compare(x, y));
-
-        final java.util.Set<Homework.Item> usedHw = new java.util.HashSet<>();
-        int prevEnd = -1;
-        for (final int num : slots) {
-            String base = Schedule.baseName(this, sel, num);
-            String eff = Schedule.effective(this, date, num);
-            boolean ov = Schedule.hasOverride(this, date, num);
-            boolean has = !eff.isEmpty();
-            boolean running = isToday && has && minNow >= t[num][0] && minNow < t[num][1];
-
-            if (has) {
-                if (prevEnd >= 0 && t[num][0] - prevEnd >= Schedule.LUNCH_MIN)
-                    addLunchBanner(prevEnd, t[num][0], isToday && minNow >= prevEnd && minNow < t[num][0]);
-                prevEnd = t[num][1];
-            }
-
-            String nm, tag = null;
-            int tagColor = Ui.MUTED, nameColor = Ui.TEXT;
-            boolean strike = false;
-            if (ov && !has) {
-                nm = base; strike = true;
-                tag = "Отменён " + Schedule.dateLabel(date); tagColor = 0xFFD64545; nameColor = Ui.MUTED;
-            } else if (ov) {
-                nm = eff;
-                tag = "Замена на " + Schedule.dateLabel(date) + (base.isEmpty() ? "" : " · вместо: " + base);
-                tagColor = 0xFFE07B00;
-            } else nm = eff;
-            if (running) { tag = "Идёт сейчас"; tagColor = Ui.ACCENT_TEXT; }
-
-            LinearLayout card = new LinearLayout(this);
-            card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
-            card.setBackground(Ui.round(this, running ? Ui.CARD_RUN : Ui.CARD, 16));
-            card.setElevation(Ui.dp(this, 1));
-
-            LinearLayout badge = new LinearLayout(this);
-            badge.setOrientation(LinearLayout.VERTICAL);
-            badge.setGravity(Gravity.CENTER);
-            badge.setBackground(Ui.round(this, has ? Ui.ACCENT : Ui.BADGE_OFF, 12));
-            TextView bs = Ui.text(this, Schedule.hm(t[num][0]), 16, has ? 0xFFFFFFFF : Ui.MUTED, true);
-            TextView be = Ui.text(this, Schedule.hm(t[num][1]), 11, has ? 0xCCFFFFFF : Ui.MUTED, false);
-            bs.setGravity(Gravity.CENTER);
-            be.setGravity(Gravity.CENTER);
-            badge.addView(bs);
-            badge.addView(be);
-            card.addView(badge, new LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 52)));
-
-            LinearLayout col = new LinearLayout(this);
-            col.setOrientation(LinearLayout.VERTICAL);
-            TextView tn = Ui.text(this, nm, 17, nameColor, true);
-            if (strike) tn.setPaintFlags(tn.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
-            col.addView(tn);
-            String rm = has ? Schedule.room(this, eff) : "";
-            int len = t[num][1] - t[num][0];
-            col.addView(Ui.text(this, len + " мин" + (rm.isEmpty() ? "" : " · каб. " + rm), 12, Ui.MUTED, false));
-            if (tag != null) col.addView(Ui.text(this, tag, 12, tagColor, true));
-            if (has) {
-                List<Homework.Item> hws = Homework.forLesson(this, date, eff);
-                if (!hws.isEmpty()) {
-                    usedHw.addAll(hws);
-                    TextView ht = Ui.text(this, "📝 " + Homework.join(hws), 13, Ui.ACCENT_TEXT, false);
-                    col.addView(ht, Ui.margins(this, Ui.lp(-2, -2), 0, 4, 0, 0));
-                }
-            }
-            card.addView(col, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 12, 0, 8, 0));
-            if (dev) {
-                card.addView(Ui.text(this, "✎", 20, Ui.MUTED, false));
-                card.setOnClickListener(v -> editLesson(sel, num));
-            }
-            list.addView(card, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 8));
-        }
-
-        if (slots.isEmpty() && vacName == null)
-            list.addView(Ui.text(this, "В этот день пока нет уроков", 14, Ui.MUTED, false), Ui.margins(this, Ui.lp(-2, -2), 6, 6, 0, 8));
-
-        List<Homework.Item> rest = new ArrayList<>();
-        for (Homework.Item it : Homework.forDate(this, date)) if (!usedHw.contains(it)) rest.add(it);
-        if (!rest.isEmpty()) {
-            LinearLayout hc = card();
-            hc.addView(Ui.text(this, "📝 ДЗ на " + Schedule.dateLabel(date) + " — остальное", 13, Ui.MUTED, true));
-            for (Homework.Item it : rest)
-                hc.addView(Ui.text(this, it.subject + ": " + it.text, 13, Ui.TEXT, false), Ui.margins(this, Ui.lp(-2, -2), 0, 4, 0, 0));
-            list.addView(hc, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 8));
-        }
-
-        if (dev) {
-            TextView add = Ui.pill(this, "＋ Добавить урок", Ui.ACCENT, 0xFFFFFFFF);
-            add.setOnClickListener(v -> editLesson(sel, -1));
-            list.addView(add, Ui.margins(this, Ui.lp(-1, -2), 0, 6, 0, 0));
-        }
-    }
+    void renderDay() { DayView.render(this); }   // экран дня: см. DayView.java
 
     /** ОБЕД: огромная огненная плашка между уроками. */
     void addLunchBanner(int from, int to, boolean now) {
