@@ -43,11 +43,12 @@ public class MainActivity extends Activity {
     LinearLayout head, chips, list;
     TextView tabSched, tabSet;
     TextView hLabel, hMain, hSub, hTimer, hCap;
+    DotText hDots;
     ProgressBar hBar;
     FrameLayout pvBox;
     View pvView;
     String pvSig = "";
-    boolean lastLunch;
+    boolean lastLunch, heroDirty;
     ObjectAnimator pulse, headPulse;
     final Handler handler = new Handler(Looper.getMainLooper());
     final Runnable tick = new Runnable() {
@@ -66,27 +67,43 @@ public class MainActivity extends Activity {
         Schedule.prune(this);
         sel = Math.min(5, Schedule.dowOf(Calendar.getInstance()));
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+        // прозрачные системные панели: контент идёт под ними, иконки светлые/тёмные по теме
+        getWindow().setStatusBarColor(0);
+        getWindow().setNavigationBarColor(0);
+        int sysFlags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+        if (!Ui.dark) sysFlags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        getWindow().getDecorView().setSystemUiVisibility(sysFlags);
+
+        final FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
+        bg = new LiquidBg(this);
+        root.addView(bg, new FrameLayout.LayoutParams(-1, -1));
 
-        // ----- шапка -----
-        head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.VERTICAL);
-        head.setBackground(ThemeBg.header(this));
-        head.setPadding(Ui.dp(this, 20), Ui.dp(this, 40), Ui.dp(this, 20), Ui.dp(this, 20));
+        // ----- прокручиваемая страница -----
+        page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
 
+        // большой заголовок в стиле iOS
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(Ui.text(this, "Перемена", 24, 0xFFFFFFFF, true), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView wid = Ui.pill(this, "＋ Виджет", 0x33FFFFFF, 0xFFFFFFFF);
+        top.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 16), 0);
+        title = Ui.text(this, Ui.style == 1 ? "ПЕРЕМЕНА●" : "Перемена", Ui.style == 1 ? 26 : 34, Ui.TEXT, true);
+        if (Ui.style == 1) {
+            title.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+            title.setLetterSpacing(0.08f);
+            android.text.SpannableString ts = new android.text.SpannableString(title.getText());
+            ts.setSpan(new android.text.style.ForegroundColorSpan(0xFFD71921), ts.length() - 1, ts.length(), 0);
+            title.setText(ts);
+        }
+        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView wid = Ui.pill(this, "＋ Виджет", Ui.ACCENT, 0xFFFFFFFF);
         wid.setOnClickListener(v -> addWidget());
         top.addView(wid);
-        TextView moon = Ui.pill(this, Ui.dark ? "🌙" : "☀", 0x33FFFFFF, 0xFFFFFFFF);
+        TextView moon = Ui.pill(this, Ui.dark ? "🌙" : "☀", Ui.ACCENT, 0xFFFFFFFF);
         moon.setOnClickListener(v -> {
-            if (Ui.forcedDark(Ui.style(this)) || Ui.forcedLight(Ui.style(this))) {   // у этих стилей тема фиксирована: кнопка возвращает обычный стиль
-                Ui.setStyle(this, 0);
-                Toast.makeText(this, "Стиль: обычный", Toast.LENGTH_SHORT).show();
+            if (Ui.forcedDark(Ui.style(this)) || Ui.forcedLight(Ui.style(this))) {   // у этих стилей тема фиксирована: кнопка возвращает стиль «Стекло»
+                Ui.setStyle(this, 10);
+                Toast.makeText(this, "Стиль: Стекло", Toast.LENGTH_SHORT).show();
                 Anim.recreateFade(this);
                 return;
             }
@@ -96,123 +113,242 @@ public class MainActivity extends Activity {
             Anim.recreateFade(this);
         });
         top.addView(moon, Ui.margins(this, Ui.lp(-2, -2), 8, 0, 0, 0));
-        head.addView(top);
+        topBar = top;
+        page.addView(top, Ui.margins(this, Ui.lp(-1, -2), 0, 6, 0, 10));
 
-        hLabel = Ui.text(this, "", 11, 0xB3FFFFFF, true);
-        head.addView(hLabel, Ui.margins(this, Ui.lp(-2, -2), 0, 18, 0, 0));
-
+        // карточка «что сейчас» — стеклянная
+        head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.VERTICAL);
+        head.setPadding(Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 20), Ui.dp(this, 16));
+        hLabel = Ui.text(this, "", 11, Ui.MUTED, true);
+        head.addView(hLabel);
         LinearLayout mid = new LinearLayout(this);
         mid.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
-        hMain = Ui.text(this, "", 20, 0xFFFFFFFF, true);
-        hSub = Ui.text(this, "", 13, 0xD9FFFFFF, false);
+        hMain = Ui.text(this, "", 22, Ui.TEXT, true);
+        hSub = Ui.text(this, "", 13, Ui.MUTED, false);
         left.addView(hMain);
         left.addView(hSub);
         mid.addView(left, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout right = new LinearLayout(this);
         right.setOrientation(LinearLayout.VERTICAL);
         right.setGravity(Gravity.CENTER_HORIZONTAL);
-        hTimer = Ui.text(this, "", 30, 0xFFFFFFFF, true);
-        hCap = Ui.text(this, "", 11, 0xB3FFFFFF, false);
-        right.addView(hTimer);
+        hTimer = Ui.text(this, "", 32, Ui.TEXT, true);
+        hCap = Ui.text(this, "", 11, Ui.MUTED, false);
+        if (Ui.style == 1) {   // Nothing: точечные цифры вместо обычного таймера
+            hDots = new DotText(this);
+            hDots.setDot(4.5f);
+            hDots.setColor(Ui.TEXT);
+            right.addView(hDots);
+        } else right.addView(hTimer);
         right.addView(hCap);
         mid.addView(right);
         head.addView(mid, Ui.margins(this, Ui.lp(-1, -2), 0, 4, 0, 0));
-
         hBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         hBar.setMax(100);
         hBar.setProgressDrawable(getDrawable(R.drawable.bar));
         head.addView(hBar, Ui.margins(this, Ui.lp(-1, Ui.dp(this, 4)), 0, 12, 0, 0));
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.addView(head);
+        styleHero(false);
+        page.addView(head, Ui.margins(this, Ui.lp(-1, -2), 16, 0, 16, 0));
 
-        // ----- вкладки -----
-        LinearLayout tabs = new LinearLayout(this);
-        tabs.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 10));
-        tabs.setBackground(Ui.round(this, Ui.CARD, 0));
-        tabs.setElevation(Ui.dp(this, 8));
-        tabSched = Ui.pill(this, "📅 Расписание", Ui.ACCENT, 0xFFFFFFFF);
-        tabSet = Ui.pill(this, "⚙ Настройки", Ui.BADGE_OFF, Ui.MUTED);
-        tabSched.setOnClickListener(v -> { if (tab != 0) { tab = 0; render(); } });
-        tabSet.setOnClickListener(v -> { if (tab != 1) { tab = 1; render(); } });
-        tabs.addView(tabSched, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 0, 0, 4, 0));
-        tabs.addView(tabSet, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 4, 0, 0, 0));
-
-        // ----- выбор дня (только на вкладке расписания) -----
+        // ----- полоска дней (стеклянная капсула) -----
         chips = new LinearLayout(this);
-        chips.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 4));
-        page.addView(chips);
+        chips.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
+        chips.setBackground(Glass.panel(this, 24));
+        page.addView(chips, Ui.margins(this, Ui.lp(-1, -2), 16, 14, 16, 2));
 
         // ----- содержимое -----
         list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 24));
-        ScrollView sv = new ScrollView(this);
+        list.setPadding(Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 16), Ui.dp(this, 120));
         page.addView(list);
+        sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
         sv.addView(page);
-        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
-        View sep = new View(this);
-        sep.setBackgroundColor(Ui.BADGE_OFF);
-        root.addView(sep, new LinearLayout.LayoutParams(-1, Ui.dp(this, 1)));
-        root.addView(tabs);   // нижняя навигация: большие кнопки под большим пальцем
-        setContentView(root);
+        root.addView(sv, new FrameLayout.LayoutParams(-1, -1));
+
+        // ----- плавающая стеклянная панель вкладок со скользящим индикатором -----
+        tabBar = new FrameLayout(this);
+        tabBar.setBackground(Glass.panel(this, 32, 0, 0.8f));
+        tabInd = new View(this);
+        tabInd.setBackground(Glass.panel(this, 26, Ui.ACCENT, 0.85f));
+        final int tw = Ui.dp(this, 150), th = Ui.dp(this, 52), pad = Ui.dp(this, 5);
+        tabBar.addView(tabInd, new FrameLayout.LayoutParams(tw, th - 2 * pad + Ui.dp(this, 2), Gravity.START));
+        ((FrameLayout.LayoutParams) tabInd.getLayoutParams()).setMargins(pad, pad, 0, pad);
+        LinearLayout tabs = new LinearLayout(this);
+        tabSched = Ui.text(this, "📅  Расписание", 14, 0xFFFFFFFF, true);
+        tabSet = Ui.text(this, "⚙  Настройки", 14, Ui.MUTED, true);
+        for (TextView t : new TextView[]{tabSched, tabSet}) { t.setGravity(Gravity.CENTER); t.setSingleLine(true); t.setEllipsize(android.text.TextUtils.TruncateAt.END); }
+        tabSched.setOnClickListener(v -> { if (tab != 0) { tab = 0; render(); } });
+        tabSet.setOnClickListener(v -> { if (tab != 1) { tab = 1; render(); } });
+        Anim.press(tabSched); Anim.press(tabSet);
+        tabs.addView(tabSched, new LinearLayout.LayoutParams(tw, th - 2 * pad));
+        tabs.addView(tabSet, new LinearLayout.LayoutParams(tw, th - 2 * pad));
+        tabs.setPadding(pad, pad, pad, pad);
+        tabBar.addView(tabs, new FrameLayout.LayoutParams(-2, -2));
+        FrameLayout.LayoutParams tbp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        tbp.bottomMargin = Ui.dp(this, 18);
+        root.addView(tabBar, tbp);
+        tabW = tw;
+
+        // подложка под строкой состояния: текст при прокрутке не налезает на часы и иконки
+        scrim = new View(this);
+        root.addView(scrim, root.indexOfChild(tabBar), new FrameLayout.LayoutParams(-1, Ui.dp(this, 40), Gravity.TOP));
+        updateScrim(0);
+
+        root.setOnApplyWindowInsetsListener((v, ins) -> {
+            int t = ins.getSystemWindowInsetTop(), bt = ins.getSystemWindowInsetBottom();
+            topBar.setPadding(Ui.dp(this, 20), t, Ui.dp(this, 16), 0);
+            ((FrameLayout.LayoutParams) tabBar.getLayoutParams()).bottomMargin = Ui.dp(this, 14) + bt;
+            tabBar.requestLayout();
+            list.setPadding(Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 16), Ui.dp(this, 96) + bt);
+            sv.setPadding(ins.getSystemWindowInsetLeft(), 0, ins.getSystemWindowInsetRight(), 0);   // в альбомной ориентации не уходим под боковые кнопки
+            updateScrim(t);
+            return ins;
+        });
         if (Build.VERSION.SDK_INT >= 29) {   // свайп вправо от края — листание дня, а не системное «назад»
-            sv.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
-                int h = Math.min(bt - t, Ui.dp(this, 200)), e = Ui.dp(this, 24);
-                v.setSystemGestureExclusionRects(java.util.Arrays.asList(new android.graphics.Rect(0, 0, e, h), new android.graphics.Rect(r - l - e, 0, r - l, h)));
+            sv.addOnLayoutChangeListener((v, l, t, r, b2, ol, ot, or, ob) -> {
+                int ty = Math.max(0, list.getTop() - sv.getScrollY()), w = r - l;
+                int h = Math.max(0, Math.min(Ui.dp(this, 200), (b2 - t) - ty)), e = Ui.dp(this, 24);
+                ((View) v.getParent()).setSystemGestureExclusionRects(java.util.Arrays.asList(
+                        new android.graphics.Rect(0, ty, e, ty + h), new android.graphics.Rect(w - e, ty, w, ty + h)));
             });
         }
+        setContentView(root);
         Anim.fadeInIfNeeded(this);
+    }
+
+    View scrim;
+
+    void updateScrim(int inset) {
+        int hpx = inset + Ui.dp(this, 14);
+        scrim.getLayoutParams().height = hpx;
+        scrim.setBackground(new android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{(0xD0 << 24) | (Ui.BG & 0xFFFFFF), 0x00000000 | (Ui.BG & 0xFFFFFF)}));
+        scrim.requestLayout();
+    }
+
+    LiquidBg bg;
+    LinearLayout page, topBar;
+    ScrollView sv;
+    TextView title;
+    FrameLayout tabBar;
+    View tabInd;
+    int tabW;
+
+    /** Оформление карточки «что сейчас»: стекло, а в обед — горячее оранжевое стекло с белым текстом. */
+    void styleHero(boolean lunch) {
+        if (lunch) head.setBackgroundResource(R.drawable.bg_fire_head); else head.setBackground(Glass.panel(this, 28, 0, 0.6f));
+        head.setPadding(Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 20), Ui.dp(this, 16));
+        int main = lunch ? 0xFFFFFFFF : Ui.TEXT, sub = lunch ? 0xE6FFFFFF : Ui.MUTED;
+        hLabel.setTextColor(sub); hMain.setTextColor(main); hSub.setTextColor(sub); hTimer.setTextColor(main); hCap.setTextColor(sub);
+        if (hDots != null) hDots.setColor(main);
+        // полоса прогресса: белая на огненном фоне, акцентная на светлом и тёмном стекле
+        hBar.setProgressTintList(android.content.res.ColorStateList.valueOf(lunch ? 0xFFFFFFFF : Ui.ACCENT));
+        hBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(lunch ? 0x55FFFFFF : ((Ui.MUTED & 0xFFFFFF) | 0x40000000)));
     }
 
     static volatile boolean visible;
 
-    // ---------- свайп между днями ----------
-    private android.view.GestureDetector swipe;
+    // ---------- перетаскивание дней пальцем ----------
+    private float downX, downY, dragDx;
+    private boolean dragging, dragDecided;
+    private android.view.VelocityTracker vt;
+
+    private boolean noDrag;
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
-        if (swipe == null) {
-            final float minDx = Ui.dp(this, 64);
-            final float minV = android.view.ViewConfiguration.get(this).getScaledMinimumFlingVelocity() * 4;
-            swipe = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
-                @Override public boolean onFling(android.view.MotionEvent e1, android.view.MotionEvent e2, float vx, float vy) {
-                    if (e1 == null || tab != 0) return false;
-                    float dx = e2.getX() - e1.getX(), dy = e2.getY() - e1.getY();
-                    if (Math.abs(dx) < minDx || Math.abs(dx) < Math.abs(dy) * 1.6f || Math.abs(vx) < minV) return false;
-                    swipeDay(dx < 0 ? 1 : -1);
+        if (ev.getActionMasked() == android.view.MotionEvent.ACTION_DOWN && bg != null) bg.poke();   // касание будит фон
+        if (tab != 0 || list == null) return super.dispatchTouchEvent(ev);
+        int act = ev.getActionMasked();
+        if (dragging && act != android.view.MotionEvent.ACTION_UP && act != android.view.MotionEvent.ACTION_CANCEL
+                && act != android.view.MotionEvent.ACTION_MOVE) {   // второй палец во время перетаскивания игнорируем
+            return true;
+        }
+        int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+        switch (act) {
+            case android.view.MotionEvent.ACTION_DOWN: {
+                downX = ev.getRawX(); downY = ev.getRawY(); dragDx = 0; dragging = false; dragDecided = false;
+                int[] loc = new int[2];
+                tabBar.getLocationOnScreen(loc);
+                noDrag = downX >= loc[0] && downX <= loc[0] + tabBar.getWidth() && downY >= loc[1] && downY <= loc[1] + tabBar.getHeight();
+                if (vt != null) vt.recycle();
+                vt = android.view.VelocityTracker.obtain();
+                vt.addMovement(ev);
+                break;
+            }
+            case android.view.MotionEvent.ACTION_MOVE: {
+                if (vt != null) vt.addMovement(ev);
+                if (noDrag) break;
+                float dx = ev.getRawX() - downX, dy = ev.getRawY() - downY;
+                if (!dragDecided && (Math.abs(dx) > slop || Math.abs(dy) > slop)) {
+                    dragDecided = true;
+                    dragging = Math.abs(dx) > Math.abs(dy) * 1.3f;
+                    if (dragging) {   // забираем жест у детей и скролла
+                        android.view.MotionEvent c = android.view.MotionEvent.obtain(ev);
+                        c.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(c);
+                        c.recycle();
+                    }
+                }
+                if (dragging) {
+                    boolean edge = (dx > 0 && sel == 0) || (dx < 0 && sel == 5);
+                    dragDx = edge ? dx * 0.25f : dx;   // на краю недели — сопротивление
+                    float f = Math.min(1f, Math.abs(dragDx) / (list.getWidth() * 0.9f));
+                    list.setTranslationX(dragDx);
+                    list.setAlpha(1f - 0.5f * f);
                     return true;
                 }
-            });
-        }
-        boolean fl = swipe.onTouchEvent(ev);
-        if (fl && ev.getActionMasked() == android.view.MotionEvent.ACTION_UP) {   // свайп не должен ещё и «нажимать» то, что под пальцем
-            android.view.MotionEvent c = android.view.MotionEvent.obtain(ev);
-            c.setAction(android.view.MotionEvent.ACTION_CANCEL);
-            super.dispatchTouchEvent(c);
-            c.recycle();
-            return true;
+                break;
+            }
+            case android.view.MotionEvent.ACTION_UP:
+            case android.view.MotionEvent.ACTION_CANCEL: {
+                boolean was = dragging;
+                float vx = 0;
+                if (vt != null) {
+                    vt.addMovement(ev); vt.computeCurrentVelocity(1000); vx = vt.getXVelocity();
+                    vt.recycle(); vt = null;
+                }
+                dragging = false;
+                if (was) {
+                    if (act == android.view.MotionEvent.ACTION_CANCEL) { dragDx = 0; vx = 0; }   // отмена жеста (звонок и т.п.) — просто вернуть назад
+                    finishDrag(vx);
+                    return true;
+                }
+                break;
+            }
+            default: break;
         }
         return super.dispatchTouchEvent(ev);
     }
 
-    /** Листает день вперёд (1) или назад (-1); на краях недели список «пружинит». */
-    void swipeDay(int dir) {
-        int n = sel + dir;
-        if (n < 0 || n > 5) {
-            float d = Ui.dp(this, 22) * -dir;
-            list.animate().translationX(d).setDuration(110).setInterpolator(new android.view.animation.DecelerateInterpolator()).withEndAction(
-                    () -> list.animate().translationX(0f).setDuration(220).setInterpolator(new android.view.animation.OvershootInterpolator(2f)).start()).start();
+    /** Отпустили палец: листаем, если оттянули больше четверти экрана или смахнули быстро; иначе пружиним назад. */
+    void finishDrag(float vx) {
+        int w = Math.max(1, list.getWidth());
+        int dir = 0;
+        if (dragDx < -w * 0.25f || vx < -1100) dir = 1;
+        else if (dragDx > w * 0.25f || vx > 1100) dir = -1;
+        final int n = sel + dir;
+        if (dir == 0 || n < 0 || n > 5) {
+            list.animate().translationX(0f).alpha(1f).setDuration(420).setInterpolator(Glass.spring(0.7f)).start();
             return;
         }
-        sel = n;
-        render();
-        Anim.slideIn(list, dir);
+        final int d = dir;
+        list.animate().translationX(-d * w * 0.6f).alpha(0f).setDuration(130).withEndAction(() -> {
+            sel = n;
+            render();
+            list.setTranslationX(d * w * 0.5f);
+            list.setAlpha(0f);
+            list.animate().translationX(0f).alpha(1f).setDuration(420).setInterpolator(Glass.spring(0.72f)).start();
+        }).start();
     }
 
     @Override protected void onResume() {
         super.onResume();
+        bg.setActive(true);
+        bg.poke();
         View dec = getWindow().getDecorView();   // если пересоздание после затухания не случилось — вернуть экран
         if (dec.getAlpha() < 1f && !Anim.fadeInNext) { dec.animate().cancel(); dec.setAlpha(1f); recreate(); }
         visible = true;
@@ -226,6 +362,9 @@ public class MainActivity extends Activity {
     @Override protected void onPause() {
         super.onPause();
         visible = false;
+        bg.setActive(false);
+        if (headPulse != null) { headPulse.cancel(); headPulse = null; hMain.setScaleX(1f); hMain.setScaleY(1f); }
+        heroDirty = true;   // после возвращения перерисовать шапку и перезапустить пульс обеда
         handler.removeCallbacks(tick);
         stopPulse();
         DayView.cancel(this);
@@ -265,11 +404,13 @@ public class MainActivity extends Activity {
         hCap.setText(s.cap);
         String tm = s.empty ? "" : fmt(Math.max(0, (s.target - now + 999) / 1000));
         hTimer.setText(tm);
+        if (hDots != null) { hDots.setText(tm); hDots.setAccentLast(!s.empty && !s.lunch && (s.target - now) < 300000); }
 
-        if (s.lunch != lastLunch) {            // ОБЕД: шапка вспыхивает
+        if (s.lunch != lastLunch || heroDirty) {            // ОБЕД: шапка вспыхивает
             lastLunch = s.lunch;
-            if (s.lunch) head.setBackgroundResource(R.drawable.bg_fire_head); else head.setBackground(ThemeBg.header(this));
-            hMain.setTextSize(s.lunch ? 38 : 20);
+            heroDirty = false;
+            styleHero(s.lunch);
+            hMain.setTextSize(s.lunch ? 38 : 22);
             if (headPulse != null) { headPulse.cancel(); headPulse = null; hMain.setScaleX(1f); hMain.setScaleY(1f); }
             if (s.lunch) {
                 hMain.setPivotX(0);
@@ -302,10 +443,9 @@ public class MainActivity extends Activity {
     // ---------- общий рендер ----------
     void render() {
         stopPulse();
-        tabSched.setBackground(Ui.round(this, tab == 0 ? Ui.ACCENT : Ui.BADGE_OFF, 18));
         tabSched.setTextColor(tab == 0 ? 0xFFFFFFFF : Ui.MUTED);
-        tabSet.setBackground(Ui.round(this, tab == 1 ? Ui.ACCENT : Ui.BADGE_OFF, 18));
         tabSet.setTextColor(tab == 1 ? 0xFFFFFFFF : Ui.MUTED);
+        if (tabInd.getTag() == null || (Integer) tabInd.getTag() != tab) { tabInd.setTag(tab); tabInd.animate().translationX(tab * tabW).setDuration(520).setInterpolator(Glass.spring(0.66f)).start(); }   // индикатор «перетекает» к вкладке
         chips.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
         list.removeAllViews();
         pvBox = null;
@@ -318,14 +458,16 @@ public class MainActivity extends Activity {
             int dir = tab != lastTab ? (tab > lastTab ? 1 : -1) : (sel >= lastSel ? 1 : -1);
             boolean first = animKey == null;
             animKey = key; lastTab = tab; lastSel = sel;
-            if (first) Anim.stagger(list);
-            else { Anim.stagger(list); if (tab == 0) Anim.slideIn(chips, dir); }
+            if (tab != 0) Anim.stagger(list);   // экран дня анимирует себя сам (DayView)
+            else if (!first) Anim.slideIn(chips, dir);
         }
     }
     String animKey;
     int lastTab, lastSel;
 
     // ==================== ВКЛАДКА «РАСПИСАНИЕ» ====================
+    boolean chipPop;
+
     void buildChips() {
         int todayDow = Schedule.dowOf(Calendar.getInstance());
         chips.removeAllViews();
@@ -336,15 +478,19 @@ public class MainActivity extends Activity {
             chip.setOrientation(LinearLayout.VERTICAL);
             chip.setGravity(Gravity.CENTER);
             chip.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-            chip.setBackground(Ui.round(this, on ? Ui.ACCENT : Ui.CARD, 14));
+            if (on) chip.setBackground(Glass.panel(this, 18, Ui.ACCENT, 0.9f));
             TextView a = Ui.text(this, Schedule.DAY_SHORT[d], 13, on ? 0xFFFFFFFF : Ui.TEXT, true);
             TextView n = Ui.text(this, "" + Schedule.nextDate(d).get(Calendar.DAY_OF_MONTH), 11,
-                    on ? 0xCCFFFFFF : Ui.MUTED, d == todayDow);
+                    on ? 0xCCFFFFFF : (d == todayDow ? Ui.ACCENT_TEXT : Ui.MUTED), d == todayDow);
             a.setGravity(Gravity.CENTER);
             n.setGravity(Gravity.CENTER);
             chip.addView(a);
             chip.addView(n);
-            chip.setOnClickListener(v -> { sel = day; render(); });
+            if (on && chipPop) {   // выбранный день «выпрыгивает» пружиной
+                chip.setScaleX(0.86f); chip.setScaleY(0.86f);
+                chip.animate().scaleX(1f).scaleY(1f).setDuration(480).setInterpolator(Glass.spring(0.6f)).start();
+            }
+            chip.setOnClickListener(v -> { sel = day; chipPop = true; render(); chipPop = false; });
             Anim.press(chip);
             chips.addView(chip, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 3, 0, 3, 0));
         }
@@ -405,9 +551,7 @@ public class MainActivity extends Activity {
         addSection("Общее расписание");
         LinearLayout card = card();
         final boolean on = Sync.enabled(this);
-        TextView sw = Ui.pill(this, on ? "✓ Получать обновления" : "Получать обновления", on ? Ui.ACCENT : Ui.CARD_RUN, on ? 0xFFFFFFFF : Ui.ACCENT_TEXT);
-        sw.setOnClickListener(v -> { Sync.setEnabled(this, !Sync.enabled(this)); render(); });
-        card.addView(sw, Ui.lp(-2, -2));
+        card.addView(GlassSwitch.row(this, "Получать обновления", on, c -> Sync.setEnabled(this, c)), Ui.lp(-1, -2));
         card.addView(Ui.text(this, "Когда автор публикует изменения (звонки, уроки, кабинеты, каникулы, замены), они сами применяются здесь.", 11, Ui.MUTED, false),
                 Ui.margins(this, Ui.lp(-2, -2), 0, 10, 0, 0));
         final boolean has = Sync.isAuthor(this);
@@ -486,10 +630,12 @@ public class MainActivity extends Activity {
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 3));
-            GradientDrawable cb = Ui.round(this, Ui.CARD, 14);
-            if (on) cb.setStroke(Ui.dp(this, 2), Ui.ACCENT);
-            else cb.setStroke(Ui.dp(this, 1), Ui.HINT);
-            card.setBackground(cb);
+            if (Glass.isSolidStyle()) {
+                GradientDrawable cb = Ui.round(this, Ui.CARD, 14);
+                if (on) cb.setStroke(Ui.dp(this, 2), Ui.ACCENT);
+                else cb.setStroke(Ui.dp(this, 1), Ui.HINT);
+                card.setBackground(cb);
+            } else card.setBackground(Glass.panel(this, 16, on ? Ui.ACCENT : 0, on ? 0.9f : 0.4f));
 
             FrameLayout pv = new FrameLayout(this);
             GradientDrawable pb = Ui.round(this, pal[0], 9);
@@ -538,14 +684,24 @@ public class MainActivity extends Activity {
     }
 
     void addSection(String s) {
-        list.addView(Ui.text(this, s, 14, Ui.MUTED, true), Ui.margins(this, Ui.lp(-2, -2), 6, 14, 0, 8));
+        TextView h = Ui.text(this, s.toUpperCase(new java.util.Locale("ru")), 12, Ui.MUTED, true);
+        h.setLetterSpacing(Ui.style == 1 ? 0.12f : 0.06f);
+        if (Ui.style == 1) h.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+        list.addView(h, Ui.margins(this, Ui.lp(-2, -2), 14, 20, 0, 7));
+    }
+
+    /** Тонкая линия-разделитель между строками внутри группы. */
+    void divider(LinearLayout card) {
+        View d = new View(this);
+        d.setBackgroundColor((Ui.TEXT & 0xFFFFFF) | 0x1F000000);
+        card.addView(d, Ui.margins(this, Ui.lp(-1, 1), 0, 6, 0, 6));
     }
 
     LinearLayout card() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
-        card.setBackground(Ui.round(this, Ui.CARD, 16));
+        card.setBackground(Glass.isSolidStyle() ? Ui.round(this, Ui.CARD, 16) : Glass.panel(this, 22));
         return card;
     }
 
@@ -686,9 +842,7 @@ public class MainActivity extends Activity {
             tk.setOnClickListener(v -> tokenDialog());
             row.addView(tk);
         } else {
-            TextView sw = Ui.pill(this, Sync.enabled(this) ? "✓ Получать обновления" : "Получать обновления", Sync.enabled(this) ? Ui.ACCENT : Ui.CARD_RUN, Sync.enabled(this) ? 0xFFFFFFFF : Ui.ACCENT_TEXT);
-            sw.setOnClickListener(v -> { Sync.setEnabled(this, !Sync.enabled(this)); render(); });
-            row.addView(sw, Ui.margins(this, Ui.lp(-2, -2), 0, 0, 8, 0));
+            card.addView(GlassSwitch.row(this, "Получать обновления", Sync.enabled(this), c -> Sync.setEnabled(this, c)), Ui.margins(this, Ui.lp(-1, -2), 0, 8, 0, 0));
             TextView now = Ui.pill(this, "↻ Проверить", Ui.CARD_RUN, Ui.ACCENT_TEXT);
             now.setOnClickListener(v -> runNet("Проверяю…", () -> Sync.pull(getApplicationContext())));
             row.addView(now, Ui.margins(this, Ui.lp(-2, -2), 0, 0, 8, 0));
@@ -808,22 +962,14 @@ public class MainActivity extends Activity {
         }
         card.addView(row, Ui.margins(this, Ui.lp(-2, -2), 0, 8, 0, 8));
 
-        final android.widget.Switch lunch = new android.widget.Switch(this);
-        lunch.setText("🍽 Объявлять ОБЕД уведомлением");
-        lunch.setTextColor(Ui.TEXT);
-        lunch.setChecked(Notifier.lunchOn(this));
-        lunch.setOnCheckedChangeListener((b, on) -> {
+        divider(card);
+        card.addView(GlassSwitch.row(this, "🍽 Объявлять ОБЕД уведомлением", Notifier.lunchOn(this), on -> {
             Notifier.ui(this).edit().putBoolean("lunch_on", on).apply();
             if (on) askNotifyPermission();
             ScheduleWidget.updateAll(this);
-        });
-        card.addView(lunch, Ui.margins(this, Ui.lp(-1, -2), 0, 4, 0, 8));
-
-        final android.widget.Switch sw = new android.widget.Switch(this);
-        sw.setText("Не беспокоить на уроках");
-        sw.setTextColor(Ui.TEXT);
-        sw.setChecked(Notifier.dndOn(this));
-        sw.setOnCheckedChangeListener((b, on) -> {
+        }), Ui.lp(-1, -2));
+        divider(card);
+        card.addView(GlassSwitch.row(this, "Не беспокоить на уроках", Notifier.dndOn(this), on -> {
             Notifier.ui(this).edit().putBoolean("dnd", on).apply();
             android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (on && !nm.isNotificationPolicyAccessGranted()) {
@@ -831,9 +977,8 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
             }
             ScheduleWidget.updateAll(this);
-        });
-        card.addView(sw);
-        card.addView(Ui.text(this, "На время урока включается режим «Только важные», после урока возвращается прежний.", 11, Ui.MUTED, false));
+        }), Ui.lp(-1, -2));
+        card.addView(Ui.text(this, "На время урока включается режим «Только важные», после урока возвращается прежний.", 11, Ui.MUTED, false), Ui.margins(this, Ui.lp(-2, -2), 0, 4, 0, 0));
         list.addView(card);
     }
 

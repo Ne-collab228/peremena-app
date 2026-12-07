@@ -14,7 +14,7 @@ class Ui {
     static int TEXT = 0xFF1B2433, MUTED = 0xFF7A8499, HINT = 0xFFB0B8C8;
     static boolean dark;
     static int style;   // 0 обычный, 1 Nothing, 2 чёрный (AMOLED), 3 авиация, 4 океан, 5 закат, 6 лес, 7 сирень, 8 киберпанк, 9 бумага
-    static final String[] STYLES = {"Обычный", "Nothing", "Чёрный", "Авиация", "Океан", "Закат", "Лес", "Сирень", "Киберпанк", "Бумага"};
+    static final String[] STYLES = {"Обычный", "Nothing", "Чёрный", "Авиация", "Океан", "Закат", "Лес", "Сирень", "Киберпанк", "Бумага", "Стекло"};
 
     /** Стиль всегда тёмный (чёрный, авиация, киберпанк). */
     /** Тёмная ли тема по режиму и системе, без учёта стиля (для превью стилей). */
@@ -59,6 +59,9 @@ class Ui {
                 return new int[]{0xFF0A0612, 0xFF150D24, 0xFFB0127A, 0xFFF2EAFF, 0xFF1B0B3A, 0xFF9C1070, 0xFF00E5FF, 0xFF2A0F3D, 0xFF1F1433, 0xFF9F8FC0, 0xFF62558A};
             case 9:
                 return new int[]{0xFFF6EFE2, 0xFFFFFBF2, 0xFF8A4B14, 0xFF2E2417, 0xFF6B3F18, 0xFF94592A, 0xFF8A4B14, 0xFFF0E1C6, 0xFFEADFCB, 0xFF6E5E48, 0xFFBFB197};
+            case 10:
+                return dk ? new int[]{0xFF0A0E24, 0xFF161B3A, 0xFF0A74E8, 0xFFEAF0FF, 0xFF1A2260, 0xFF2D3A9A, 0xFF64D2FF, 0xFF1E2A5E, 0xFF1C2347, 0xFF9AA7CC, 0xFF5F6B94}
+                          : new int[]{0xFFEAF0FB, 0xFFFFFFFF, 0xFF0A6FE8, 0xFF0B1426, 0xFF1D6FE0, 0xFF5AA8FF, 0xFF0A63D1, 0xFFDCEBFF, 0xFFDDE6F5, 0xFF55637D, 0xFFA3B0C6};
             default:
                 return dk ? new int[]{0xFF11151C, 0xFF1C222D, 0xFF3F6FCC, 0xFFE9EDF5, 0xFF16305F, 0xFF2F5AA8, 0xFF8FB4FF, 0xFF223557, 0xFF2A3240, 0xFF93A0B8, 0xFF5B6679}
                           : new int[]{0xFFF2F4F9, 0xFFFFFFFF, 0xFF2A5298, 0xFF1B2433, 0xFF1E3C72, 0xFF3A6BC4, 0xFF2A5298, 0xFFE3ECFF, 0xFFE6EAF2, 0xFF7A8499, 0xFFB0B8C8};
@@ -71,7 +74,15 @@ class Ui {
         return new int[]{f[0], f[1], f[2], f[3], f[4], f[5]};
     }
 
-    static int style(Context c) { return c.getSharedPreferences("ui", Context.MODE_PRIVATE).getInt("style", 0); }
+    static int style(Context c) {
+        android.content.SharedPreferences p = c.getSharedPreferences("ui", Context.MODE_PRIVATE);
+        if (!p.getBoolean("glass1", false)) {   // один раз переводим всех со стилем «Обычный» на «Стекло»
+            int old = p.getInt("style", 10);
+            p.edit().putBoolean("glass1", true).putInt("style", old == 0 ? 10 : old).apply();
+            return old == 0 ? 10 : old;
+        }
+        return p.getInt("style", 10);
+    }
 
     static void setStyle(Context c, int s) { c.getSharedPreferences("ui", Context.MODE_PRIVATE).edit().putInt("style", s).apply(); }
 
@@ -128,7 +139,7 @@ class Ui {
         TextView t = text(c, s, 13, fg, true);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(c, 14), dp(c, 8), dp(c, 14), dp(c, 8));
-        t.setBackground(round(c, bg, 18));
+        t.setBackground(!Glass.isSolidStyle() ? Glass.panel(c, 18, bg, fg == 0xFFFFFFFF ? 0.9f : 0.6f) : round(c, bg, 18));
         Anim.press(t);
         return t;
     }

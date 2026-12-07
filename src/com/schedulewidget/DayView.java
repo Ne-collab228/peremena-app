@@ -1,7 +1,10 @@
 package com.schedulewidget;
 
+import android.animation.ObjectAnimator;
+import android.animation.PropertyValuesHolder;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
@@ -37,6 +40,62 @@ class DayView {
         }
         pending = null;
         pendingA = null;
+        stopPulses();
+    }
+
+    // ---------- пульс узла текущего урока ----------
+    static final List<ObjectAnimator> PULSES = new ArrayList<>();
+    static String animKey;   // для какого дня уже играли анимацию появления
+
+    static void stopPulses() {
+        for (ObjectAnimator o : PULSES) o.cancel();
+        PULSES.clear();
+    }
+
+    static int lighter(int c) {
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        r += (255 - r) * 45 / 100; g += (255 - g) * 45 / 100; b += (255 - b) * 45 / 100;
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    static int alpha(int c, int a) { return (a << 24) | (c & 0xFFFFFF); }
+
+    /** Светящаяся точка: радиальный градиент от светлого центра к краю. */
+    static GradientDrawable dot(Context c, int color, int sizePx) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        g.setGradientRadius(sizePx / 2f);
+        g.setColors(new int[]{lighter(color), color});
+        return g;
+    }
+
+    /** Мягкое свечение вокруг точки. */
+    static GradientDrawable halo(int color, int sizePx, int a) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        g.setGradientRadius(sizePx / 2f);
+        g.setColors(new int[]{alpha(color, a), alpha(color, 0)});
+        return g;
+    }
+
+    /** Карточки списка по очереди выезжают: масштаб 0.94→1 + alpha, пружина, шаг 40 мс. */
+    static void appear(final LinearLayout list, final List<View> skip) {
+        list.post(() -> {
+            int n = list.getChildCount();
+            for (int i = 0; i < n; i++) {
+                View v = list.getChildAt(i);
+                if (skip.contains(v)) continue;   // баннер обеда имеет свой пульс scale
+                v.animate().cancel();
+                v.setTranslationY(0f);
+                v.setAlpha(0f);
+                v.setScaleX(0.94f);
+                v.setScaleY(0.94f);
+                v.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(Math.min(i, 14) * 40L)
+                        .setDuration(450).setInterpolator(Glass.spring()).start();
+            }
+        });
     }
 
     /** Раскрытые блоки ДЗ (дата#номер урока): перерисовка их не сворачивает. */
@@ -166,13 +225,16 @@ class DayView {
             }
         }
 
+        final List<View> lunchViews = new ArrayList<>();
         final Set<Homework.Item> usedHw = new HashSet<>();
         for (int i = 0; i < rows.size(); i++) {
             Row r = rows.get(i);
             boolean hasPrev = i > 0 && rows.get(i - 1).type != 2;
             boolean hasNext = i + 1 < rows.size() && rows.get(i + 1).type != 2;
             if (r.type == 2) {
+                int before = list.getChildCount();
                 a.addLunchBanner(r.from, r.to, isToday && minNow >= r.from && minNow < r.to);
+                for (int k = before; k < list.getChildCount(); k++) lunchViews.add(list.getChildAt(k));
             } else if (r.type == 1) {
                 addBreak(a, r, isToday && minNow >= r.from && minNow < r.to, hasPrev, hasNext);
             } else {
@@ -184,7 +246,10 @@ class DayView {
         List<Homework.Item> rest = new ArrayList<>();
         for (Homework.Item it : Homework.forDate(a, date)) if (!usedHw.contains(it)) rest.add(it);
         if (!rest.isEmpty()) {
-            LinearLayout hc = a.card();
+            LinearLayout hc = new LinearLayout(a);
+            hc.setOrientation(LinearLayout.VERTICAL);
+            hc.setPadding(Ui.dp(a, 16), Ui.dp(a, 14), Ui.dp(a, 16), Ui.dp(a, 14));
+            Glass.apply(hc, 22);
             hc.addView(Ui.text(a, "📝 Остальное ДЗ на " + fullDate(date), 13, Ui.MUTED, true));
             LinearLayout items = new LinearLayout(a);
             items.setOrientation(LinearLayout.VERTICAL);
@@ -198,6 +263,9 @@ class DayView {
             add.setOnClickListener(v -> a.editLesson(a.sel, -1));
             list.addView(add, Ui.margins(a, Ui.lp(-1, -2), 0, 6, 0, 0));
         }
+
+        String ak = a.sel + "|" + Homework.dateStr(date);
+        if (!ak.equals(animKey)) { animKey = ak; appear(list, lunchViews); }
     }
 
     // ==================== заголовок дня ====================
@@ -209,30 +277,31 @@ class DayView {
 
         LinearLayout tr = new LinearLayout(a);
         tr.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = Ui.text(a, Schedule.DAY_FULL[a.sel] + ", " + fullDate(date), 19, Ui.TEXT, true);
+        TextView title = Ui.text(a, Schedule.DAY_FULL[a.sel], 28, Ui.TEXT, true);
         tr.addView(title);
         if (isToday) {
             TextView td = Ui.text(a, "сегодня", 11, 0xFFFFFFFF, true);
-            td.setPadding(Ui.dp(a, 8), Ui.dp(a, 2), Ui.dp(a, 8), Ui.dp(a, 2));
-            td.setBackground(Ui.round(a, Ui.ACCENT, 10));
-            tr.addView(td, Ui.margins(a, Ui.lp(-2, -2), 8, 0, 0, 0));
+            td.setPadding(Ui.dp(a, 9), Ui.dp(a, 3), Ui.dp(a, 9), Ui.dp(a, 3));
+            Glass.apply(td, 12, Ui.ACCENT, 1f);
+            tr.addView(td, Ui.margins(a, Ui.lp(-2, -2), 10, 0, 0, 0));
         }
         col.addView(tr);
 
-        String sub = count == 0 ? "уроков нет"
-                : plural(count) + " · с " + Schedule.hm(start) + ", заканчиваются в " + Schedule.hm(end);
-        TextView st = Ui.text(a, sub, 12, Ui.MUTED, false);
+        String sub = fullDate(date) + " · " + (count == 0 ? "уроков нет"
+                : plural(count) + " · до " + Schedule.hm(end));
+        TextView st = Ui.text(a, sub, 15, Ui.MUTED, false);
         col.addView(st, Ui.margins(a, Ui.lp(-2, -2), 0, 2, 0, 0));
         if (Schedule.hasTimesOverride(a, date))
             col.addView(Ui.text(a, "🔔 звонки изменены на эту дату", 11, WARN, true), Ui.margins(a, Ui.lp(-2, -2), 0, 2, 0, 0));
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
 
         if (dev) {
-            TextView special = Ui.pill(a, "Особый день…", Ui.CARD_RUN, Ui.ACCENT_TEXT);
+            TextView special = Ui.pill(a, "Особый день…", 0, Ui.ACCENT_TEXT);
+            Glass.apply(special, 18, Ui.ACCENT, 0.4f);
             special.setOnClickListener(v -> a.specialDay());
             row.addView(special);
         }
-        a.list.addView(row, Ui.margins(a, Ui.lp(-1, -2), 4, 4, 0, 12));
+        a.list.addView(row, Ui.margins(a, Ui.lp(-1, -2), 4, 6, 0, 14));
     }
 
     // ==================== пустое состояние ====================
@@ -241,7 +310,7 @@ class DayView {
         b.setOrientation(LinearLayout.VERTICAL);
         b.setGravity(Gravity.CENTER_HORIZONTAL);
         b.setPadding(Ui.dp(a, 20), Ui.dp(a, 32), Ui.dp(a, 20), Ui.dp(a, 32));
-        b.setBackground(Ui.round(a, Ui.CARD, 20));
+        Glass.apply(b, 24, 0, 0.6f);
         TextView em = Ui.text(a, emoji, 56, Ui.TEXT, false);
         em.setGravity(Gravity.CENTER);
         TextView tt = Ui.text(a, title, 20, Ui.TEXT, true);
@@ -276,29 +345,60 @@ class DayView {
     /** Колонка с вертикальной линией и узлом. state: 0 впереди, 1 идёт, 2 прошёл, 3 отменён, 4 без узла (перемена). */
     static FrameLayout timeline(Context c, int state, boolean lineTop, boolean lineBottom) {
         FrameLayout f = new FrameLayout(c);
+        f.setClipChildren(false);
         int ny = Ui.dp(c, NODE_Y);
         int top = (lineTop || state == 4) ? 0 : ny;
         int h = (lineBottom || state == 4) ? -1 : ny - top;
         if (h != 0 && !(state != 4 && !lineTop && !lineBottom)) {
             View line = new View(c);
-            line.setBackgroundColor(Ui.HINT);
-            line.setAlpha(0.7f);
+            GradientDrawable lg = new GradientDrawable();
+            lg.setColor(alpha(Ui.HINT, 0x99));
+            lg.setCornerRadius(Ui.dp(c, 1));
+            line.setBackground(lg);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Ui.dp(c, 2), h);
             lp.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
             lp.topMargin = top;
             f.addView(line, lp);
         }
         if (state != 4) {
-            int sz = Ui.dp(c, state == 1 ? 18 : 12);
-            View node = new View(c);
-            GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
-            switch (state) {
-                case 1: g.setColor(Ui.ACCENT); g.setStroke(Ui.dp(c, 4), Ui.CARD_RUN); break;
-                case 2: g.setColor(Ui.HINT); break;
-                case 3: g.setColor(Ui.BADGE_OFF); g.setStroke(Ui.dp(c, 2), Ui.HINT); break;
-                default: g.setColor(Ui.BG); g.setStroke(Ui.dp(c, 2), Ui.ACCENT); break;
+            int sz = Ui.dp(c, state == 1 ? 16 : 11);
+            int col = state == 2 ? Ui.HINT : state == 3 ? BAD : Ui.ACCENT;
+            int hz = Ui.dp(c, state == 1 ? 30 : 22);
+            if (state == 0 || state == 1) {
+                final View hv = new View(c);
+                hv.setBackground(halo(col, hz, state == 1 ? 0xB0 : 0x60));
+                FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(hz, hz);
+                hp.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
+                hp.topMargin = ny - hz / 2;
+                f.addView(hv, hp);
+                if (state == 1) {
+                    final ObjectAnimator pulse = ObjectAnimator.ofPropertyValuesHolder(hv,
+                            PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.35f, 1f),
+                            PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.35f, 1f),
+                            PropertyValuesHolder.ofFloat(View.ALPHA, 1f, 0.4f, 1f));
+                    pulse.setDuration(1300);
+                    pulse.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+                    // одна вспышка раз в ~4 с, только пока окно активно
+                    final Runnable loop = new Runnable() {
+                        @Override public void run() {
+                            if (!hv.isAttachedToWindow() || !MainActivity.visible) return;
+                            if (hv.hasWindowFocus() && !pulse.isStarted()) pulse.start();
+                            hv.postDelayed(this, 4000);
+                        }
+                    };
+                    hv.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                        @Override public void onViewAttachedToWindow(View v) {
+                            if (MainActivity.visible) { PULSES.add(pulse); v.postDelayed(loop, 1500); }
+                        }
+                        @Override public void onViewDetachedFromWindow(View v) {
+                            v.removeCallbacks(loop); pulse.cancel(); PULSES.remove(pulse);
+                        }
+                    });
+                }
             }
+            View node = new View(c);
+            GradientDrawable g = dot(c, col, sz);
+            if (state == 3) g.setAlpha(150);
             node.setBackground(g);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(sz, sz);
             lp.gravity = Gravity.CENTER_HORIZONTAL | Gravity.TOP;
@@ -310,6 +410,7 @@ class DayView {
 
     static void addBreak(MainActivity a, Row r, boolean now, boolean hasPrev, boolean hasNext) {
         LinearLayout row = new LinearLayout(a);
+        row.setClipChildren(false);
         row.addView(new View(a), new LinearLayout.LayoutParams(Ui.dp(a, 52), 1));
         row.addView(timeline(a, 4, hasPrev, hasNext), new LinearLayout.LayoutParams(Ui.dp(a, 24), -1));
         String s = "перемена " + (r.to - r.from) + " мин";
@@ -317,9 +418,10 @@ class DayView {
         if (now) {
             tv = Ui.text(a, "перемена · ещё " + (r.to - Schedule.minOf(Calendar.getInstance())) + " мин", 12, Ui.ACCENT_TEXT, true);
         } else tv = Ui.text(a, s, 11, Ui.MUTED, false);
-        tv.setPadding(0, Ui.dp(a, 6), 0, Ui.dp(a, 6));
+        tv.setPadding(Ui.dp(a, 14), Ui.dp(a, 5), Ui.dp(a, 14), Ui.dp(a, 5));
         tv.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(tv, Ui.margins(a, new LinearLayout.LayoutParams(0, -2, 1), 8, 0, 0, 0));
+        if (now) Glass.apply(tv, 14, Ui.ACCENT, 0.5f); else Glass.apply(tv, 14, 0, 0.25f);
+        row.addView(tv, Ui.margins(a, new LinearLayout.LayoutParams(0, -2, 1), 0, 4, 0, 4));
         a.list.addView(row, Ui.lp(-1, -2));
     }
 
@@ -333,8 +435,11 @@ class DayView {
         boolean running = isToday && has && minNow >= st && minNow < en;
         boolean past = isToday && has && minNow >= en;
 
+        // текущий урок — почти сплошной акцент (tint 0.8): текст белый
+        final boolean onAcc = running;
+        final int cM = onAcc ? 0xDDFFFFFF : Ui.MUTED, cA = onAcc ? 0xFFFFFFFF : Ui.ACCENT_TEXT;
         String nm, tag = null;
-        int tagColor = Ui.MUTED, nameColor = Ui.TEXT;
+        int tagColor = Ui.MUTED, nameColor = onAcc ? 0xFFFFFFFF : Ui.TEXT;
         boolean strike = false;
         if (ov && !has) {
             nm = base; strike = true;
@@ -342,10 +447,11 @@ class DayView {
         } else if (ov) {
             nm = eff;
             tag = "Замена на " + Schedule.dateLabel(date) + (base.isEmpty() ? "" : " · вместо: " + base);
-            tagColor = WARN;
+            tagColor = onAcc ? 0xFFFFFFFF : WARN;
         } else nm = eff;
 
         LinearLayout row = new LinearLayout(a);
+        row.setClipChildren(false);
 
         // время
         LinearLayout tc = new LinearLayout(a);
@@ -367,18 +473,15 @@ class DayView {
         LinearLayout card = new LinearLayout(a);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(Ui.dp(a, 12), Ui.dp(a, 10), Ui.dp(a, 12), Ui.dp(a, 10));
-        GradientDrawable cb = Ui.round(a, running ? Ui.CARD_RUN : Ui.CARD, 16);
-        if (running) cb.setStroke(Ui.dp(a, 2), Ui.ACCENT);
-        card.setBackground(cb);
-        card.setElevation(Ui.dp(a, running ? 3 : 1));
-        if (past) card.setAlpha(0.55f);
+        if (running) Glass.apply(card, 22, Ui.ACCENT, 0.8f); else Glass.apply(card, 20);
+        if (past) card.setAlpha(0.6f);
 
         LinearLayout top = new LinearLayout(a);
         top.setGravity(Gravity.CENTER_VERTICAL);
         TextView tn = Ui.text(a, nm, 17, nameColor, true);
         if (strike) tn.setPaintFlags(tn.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
         top.addView(tn, new LinearLayout.LayoutParams(0, -2, 1));
-        if (dev) top.addView(Ui.text(a, "✎", 18, Ui.MUTED, false));
+        if (dev) top.addView(Ui.text(a, "✎", 18, cM, false));
         card.addView(top);
 
         // мета: кабинет, длительность, статус
@@ -386,12 +489,12 @@ class DayView {
         meta.setGravity(Gravity.CENTER_VERTICAL);
         String rm = has ? Schedule.room(a, eff) : "";
         if (!rm.isEmpty()) {
-            TextView rp = Ui.text(a, "каб. " + rm, 11, running ? 0xFFFFFFFF : Ui.ACCENT_TEXT, true);
+            TextView rp = Ui.text(a, "каб. " + rm, 11, running && !onAcc ? 0xFFFFFFFF : cA, true);
             rp.setPadding(Ui.dp(a, 9), Ui.dp(a, 2), Ui.dp(a, 9), Ui.dp(a, 2));
-            rp.setBackground(Ui.round(a, running ? Ui.ACCENT : Ui.CARD_RUN, 10));
+            rp.setBackground(Ui.round(a, onAcc ? 0x33FFFFFF : running ? Ui.ACCENT : Ui.CARD_RUN, 10));
             meta.addView(rp, Ui.margins(a, Ui.lp(-2, -2), 0, 0, 8, 0));
         }
-        meta.addView(Ui.text(a, (en - st) + " мин", 12, Ui.MUTED, false));
+        meta.addView(Ui.text(a, (en - st) + " мин", 12, cM, false));
         if (isNext) {
             TextView nx = Ui.text(a, "дальше", 11, Ui.ACCENT_TEXT, true);
             nx.setPadding(Ui.dp(a, 9), Ui.dp(a, 2), Ui.dp(a, 9), Ui.dp(a, 2));
@@ -401,7 +504,7 @@ class DayView {
         card.addView(meta, Ui.margins(a, Ui.lp(-1, -2), 0, 4, 0, 0));
         if (tag != null) card.addView(Ui.text(a, tag, 12, tagColor, true), Ui.margins(a, Ui.lp(-2, -2), 0, 3, 0, 0));
 
-        if (running) addLive(a, card, st, en);
+        if (running) addLive(a, card, st, en, onAcc);
 
         if (has) {
             List<Homework.Item> hws = Homework.forLesson(a, date, eff);
@@ -418,16 +521,19 @@ class DayView {
     }
 
     // ==================== живой прогресс ====================
-    static void addLive(final MainActivity a, LinearLayout card, final int st, final int en) {
+    static void addLive(final MainActivity a, LinearLayout card, final int st, final int en, boolean onAcc) {
         final LinearLayout bar = new LinearLayout(a);
-        bar.setBackground(Ui.round(a, Ui.BADGE_OFF, 4));
+        bar.setBackground(Ui.round(a, onAcc ? 0x40FFFFFF : alpha(Ui.MUTED, 0x38), 4));
         final View fill = new View(a);
-        fill.setBackground(Ui.round(a, Ui.ACCENT, 4));
+        GradientDrawable fg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, onAcc ? new int[]{0xFFFFFFFF, 0xFFE6ECFF} : new int[]{Ui.ACCENT, lighter(Ui.ACCENT)});
+        fg.setCornerRadius(Ui.dp(a, 4));
+        fill.setBackground(fg);
+        fill.setElevation(Ui.dp(a, 2));
         final View rest = new View(a);
         bar.addView(fill, new LinearLayout.LayoutParams(0, -1, 0f));
         bar.addView(rest, new LinearLayout.LayoutParams(0, -1, 1f));
-        card.addView(bar, Ui.margins(a, Ui.lp(-1, Ui.dp(a, 6)), 0, 10, 0, 0));
-        final TextView left = Ui.text(a, "", 12, Ui.ACCENT_TEXT, true);
+        card.addView(bar, Ui.margins(a, Ui.lp(-1, Ui.dp(a, 7)), 0, 10, 0, 0));
+        final TextView left = Ui.text(a, "", 12, onAcc ? 0xFFFFFFFF : Ui.ACCENT_TEXT, true);
         card.addView(left, Ui.margins(a, Ui.lp(-2, -2), 0, 4, 0, 0));
 
         final Runnable update = new Runnable() {
@@ -463,7 +569,8 @@ class DayView {
         final LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(Ui.dp(a, 10), Ui.dp(a, 8), Ui.dp(a, 10), Ui.dp(a, 8));
-        box.setBackground(Ui.round(a, running ? Ui.CARD : Ui.BG, 12));
+        if (Glass.isSolidStyle()) box.setBackground(Ui.round(a, running ? Ui.CARD : Ui.BG, 12));
+        else Glass.apply(box, 14, 0, running ? 0.5f : 0.2f);
 
         LinearLayout head = new LinearLayout(a);
         head.setGravity(Gravity.CENTER_VERTICAL);

@@ -7,6 +7,7 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -26,6 +27,7 @@ public class TimesActivity extends Activity {
     RadioButton onceRb, alwaysRb;
     TextView note, reset;
     int sel;
+    LiquidBg bg;
     boolean dev;
 
     @Override protected void onCreate(Bundle b) {
@@ -35,19 +37,23 @@ public class TimesActivity extends Activity {
         sel = getIntent().getIntExtra("dow", Schedule.dowOf(Calendar.getInstance()));
         if (sel > 5) sel = 0;
 
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(Ui.BG);
+        bg = new LiquidBg(this);
+        frame.addView(bg, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Ui.BG);
+        frame.addView(root, new FrameLayout.LayoutParams(-1, -1));
 
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setBackground(ThemeBg.header(this));
-        head.setPadding(Ui.dp(this, 20), Ui.dp(this, 40), Ui.dp(this, 20), Ui.dp(this, 18));
-        TextView back = Ui.text(this, "←", 24, 0xFFFFFFFF, true);
+        head.setPadding(Ui.dp(this, 16), Ui.dp(this, 40), Ui.dp(this, 20), Ui.dp(this, 10));
+        TextView back = Ui.pill(this, "←", 0, Ui.TEXT);
+        back.setTextSize(20);
+        Glass.apply(back, 20);
         back.setOnClickListener(v -> finish());
-        back.setPadding(0, 0, Ui.dp(this, 16), 0);
-        head.addView(back);
-        head.addView(Ui.text(this, "Звонки и длительность", 20, 0xFFFFFFFF, true));
+        head.addView(back, Ui.margins(this, Ui.lp(Ui.dp(this, 44), Ui.dp(this, 40)), 0, 0, 14, 0));
+        head.addView(Ui.text(this, "Звонки", 28, Ui.TEXT, true));
         root.addView(head);
 
         chips = new LinearLayout(this);
@@ -109,7 +115,8 @@ public class TimesActivity extends Activity {
         rows.setOrientation(LinearLayout.VERTICAL);
         body.addView(rows);
 
-        reset = Ui.pill(this, "", Ui.CARD, 0xFFD64545);
+        reset = Ui.pill(this, "", 0, 0xFFD64545);
+        Glass.apply(reset, 18);
         reset.setOnClickListener(v -> {
             if (once()) Schedule.clearTimesOverride(this, date());
             else Schedule.resetTimes(this);
@@ -120,9 +127,12 @@ public class TimesActivity extends Activity {
         ScrollView sv = new ScrollView(this);
         sv.addView(body);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(root);
+        setContentView(frame);
         fill();
     }
+
+    @Override protected void onResume() { super.onResume(); if (bg != null) bg.setActive(true); }
+    @Override protected void onPause() { if (bg != null) bg.setActive(false); super.onPause(); }
 
     boolean once() { return onceRb.isChecked(); }
     Calendar date() { return Schedule.nextDate(sel); }
@@ -146,7 +156,7 @@ public class TimesActivity extends Activity {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
-        c.setBackground(Ui.round(this, Ui.CARD, 18));
+        Glass.apply(c, 22);
         return c;
     }
 
@@ -159,6 +169,8 @@ public class TimesActivity extends Activity {
         e.setSingleLine();
         e.setInputType(InputType.TYPE_CLASS_NUMBER);
         e.setTextSize(16);
+        e.setTextColor(Ui.TEXT);
+        e.setHintTextColor(Ui.HINT);
         col.addView(e);
         parent.addView(col, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 0, 0, 8, 0));
         return e;
@@ -180,9 +192,10 @@ public class TimesActivity extends Activity {
             chip.setOrientation(LinearLayout.VERTICAL);
             chip.setGravity(Gravity.CENTER);
             chip.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-            chip.setBackground(Ui.round(this, on ? Ui.ACCENT : Ui.CARD, 14));
-            TextView a = Ui.text(this, Schedule.DAY_SHORT[d] + (mod ? " •" : ""), 13, on ? 0xFFFFFFFF : (mod ? 0xFFE07B00 : Ui.TEXT), true);
-            TextView n = Ui.text(this, "" + dd.get(Calendar.DAY_OF_MONTH), 11, on ? 0xCCFFFFFF : Ui.MUTED, d == todayDow);
+            if (on) Glass.apply(chip, 16, Ui.ACCENT, 0.8f); else Glass.apply(chip, 16);
+            boolean onAcc = on;
+            TextView a = Ui.text(this, Schedule.DAY_SHORT[d] + (mod ? " •" : ""), 13, on && onAcc ? 0xFFFFFFFF : (mod ? 0xFFE07B00 : Ui.TEXT), true);
+            TextView n = Ui.text(this, "" + dd.get(Calendar.DAY_OF_MONTH), 11, onAcc ? 0xCCFFFFFF : Ui.MUTED, d == todayDow);
             a.setGravity(Gravity.CENTER);
             n.setGravity(Gravity.CENTER);
             chip.addView(a);
@@ -212,7 +225,7 @@ public class TimesActivity extends Activity {
             LinearLayout r = new LinearLayout(this);
             r.setGravity(Gravity.CENTER_VERTICAL);
             r.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
-            r.setBackground(Ui.round(this, Ui.CARD, 14));
+            Glass.apply(r, 20);
             TextView num = Ui.text(this, "" + i, 15, 0xFFFFFFFF, true);
             num.setGravity(Gravity.CENTER);
             num.setBackground(Ui.round(this, Ui.ACCENT, 12));
