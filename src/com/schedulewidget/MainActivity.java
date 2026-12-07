@@ -54,9 +54,15 @@ public class MainActivity extends Activity {
         @Override public void run() { updateHeader(); handler.postDelayed(this, 1000); }
     };
 
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("tab", tab);
+    }
+
     @Override protected void onCreate(Bundle b) {
         Ui.init(this);
         super.onCreate(b);
+        if (b != null) tab = b.getInt("tab", 0);
         Schedule.prune(this);
         sel = Math.min(5, Schedule.dowOf(Calendar.getInstance()));
 
@@ -67,7 +73,7 @@ public class MainActivity extends Activity {
         // ----- шапка -----
         head = new LinearLayout(this);
         head.setOrientation(LinearLayout.VERTICAL);
-        head.setBackgroundResource(R.drawable.bg_head);
+        head.setBackground(ThemeBg.header(this));
         head.setPadding(Ui.dp(this, 20), Ui.dp(this, 40), Ui.dp(this, 20), Ui.dp(this, 20));
 
         LinearLayout top = new LinearLayout(this);
@@ -78,10 +84,16 @@ public class MainActivity extends Activity {
         top.addView(wid);
         TextView moon = Ui.pill(this, Ui.dark ? "🌙" : "☀", 0x33FFFFFF, 0xFFFFFFFF);
         moon.setOnClickListener(v -> {
+            if (Ui.forcedDark(Ui.style(this)) || Ui.forcedLight(Ui.style(this))) {   // у этих стилей тема фиксирована: кнопка возвращает обычный стиль
+                Ui.setStyle(this, 0);
+                Toast.makeText(this, "Стиль: обычный", Toast.LENGTH_SHORT).show();
+                Anim.recreateFade(this);
+                return;
+            }
             int m = (Ui.mode(this) + 1) % 3;
             Ui.setMode(this, m);
             Toast.makeText(this, "Тема: " + (m == 0 ? "как в системе" : m == 1 ? "светлая" : "тёмная"), Toast.LENGTH_SHORT).show();
-            recreate();
+            Anim.recreateFade(this);
         });
         top.addView(moon, Ui.margins(this, Ui.lp(-2, -2), 8, 0, 0, 0));
         head.addView(top);
@@ -121,8 +133,8 @@ public class MainActivity extends Activity {
         tabs.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), 0);
         tabSched = Ui.pill(this, "📅 Расписание", Ui.ACCENT, 0xFFFFFFFF);
         tabSet = Ui.pill(this, "⚙ Настройки", Ui.CARD, Ui.MUTED);
-        tabSched.setOnClickListener(v -> { tab = 0; render(); });
-        tabSet.setOnClickListener(v -> { tab = 1; render(); });
+        tabSched.setOnClickListener(v -> { if (tab != 0) { tab = 0; render(); } });
+        tabSet.setOnClickListener(v -> { if (tab != 1) { tab = 1; render(); } });
         tabs.addView(tabSched, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 0, 0, 4, 0));
         tabs.addView(tabSet, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 4, 0, 0, 0));
         page.addView(tabs);
@@ -141,12 +153,15 @@ public class MainActivity extends Activity {
         sv.addView(page);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
+        Anim.fadeInIfNeeded(this);
     }
 
     static volatile boolean visible;
 
     @Override protected void onResume() {
         super.onResume();
+        View dec = getWindow().getDecorView();   // если пересоздание после затухания не случилось — вернуть экран
+        if (dec.getAlpha() < 1f && !Anim.fadeInNext) { dec.animate().cancel(); dec.setAlpha(1f); recreate(); }
         visible = true;
         Sync.onAppOpen(this, () -> runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) render(); }));
         render();
@@ -199,7 +214,7 @@ public class MainActivity extends Activity {
 
         if (s.lunch != lastLunch) {            // ОБЕД: шапка вспыхивает
             lastLunch = s.lunch;
-            head.setBackgroundResource(s.lunch ? R.drawable.bg_fire_head : R.drawable.bg_head);
+            if (s.lunch) head.setBackgroundResource(R.drawable.bg_fire_head); else head.setBackground(ThemeBg.header(this));
             hMain.setTextSize(s.lunch ? 38 : 20);
             if (headPulse != null) { headPulse.cancel(); headPulse = null; hMain.setScaleX(1f); hMain.setScaleY(1f); }
             if (s.lunch) {
@@ -244,7 +259,17 @@ public class MainActivity extends Activity {
         pvSig = "";
         if (tab == 0) renderDay(); else renderSettings();
         updateHeader();
+        String key = tab + "|" + (tab == 0 ? sel : 0);   // анимируем только смену вкладки или дня, не фоновые обновления
+        if (!key.equals(animKey)) {
+            int dir = tab != lastTab ? (tab > lastTab ? 1 : -1) : (sel >= lastSel ? 1 : -1);
+            boolean first = animKey == null;
+            animKey = key; lastTab = tab; lastSel = sel;
+            if (first) Anim.stagger(list);
+            else { Anim.stagger(list); if (tab == 0) Anim.slideIn(chips, dir); }
+        }
     }
+    String animKey;
+    int lastTab, lastSel;
 
     // ==================== ВКЛАДКА «РАСПИСАНИЕ» ====================
     void buildChips() {
@@ -266,6 +291,7 @@ public class MainActivity extends Activity {
             chip.addView(a);
             chip.addView(n);
             chip.setOnClickListener(v -> { sel = day; render(); });
+            Anim.press(chip);
             chips.addView(chip, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 3, 0, 3, 0));
         }
     }
@@ -428,6 +454,7 @@ public class MainActivity extends Activity {
 
     // ==================== ВКЛАДКА «НАСТРОЙКИ» ====================
     void renderSettings() {
+        addInterfaceStyle();
         addPreview();
         addNotifySettings();
         if (DevMode.on(this)) {
@@ -455,6 +482,16 @@ public class MainActivity extends Activity {
         card.addView(sw, Ui.lp(-2, -2));
         card.addView(Ui.text(this, "Когда автор публикует изменения (звонки, уроки, кабинеты, каникулы, замены), они сами применяются здесь.", 11, Ui.MUTED, false),
                 Ui.margins(this, Ui.lp(-2, -2), 0, 10, 0, 0));
+        final boolean has = Sync.isAuthor(this);
+        TextView key = Ui.pill(this, has ? "🔑 Удалить ключ автора" : "🔑 Вставить ключ автора", Ui.CARD_RUN, has ? 0xFFD64545 : Ui.ACCENT_TEXT);
+        key.setOnClickListener(v -> {
+            if (has) new AlertDialog.Builder(this, Ui.dialogTheme()).setTitle("Удалить ключ автора?")
+                    .setMessage("Этот телефон перестанет публиковать расписание. Вернуть ключ можно через QR или вставкой.")
+                    .setPositiveButton("Удалить", (d, w) -> { Sync.setToken(this, ""); render(); })
+                    .setNegativeButton("Отмена", null).show();
+            else KeyUi.showPasteDialog(this, this::render);
+        });
+        card.addView(key, Ui.margins(this, Ui.lp(-1, -2), 0, 10, 0, 0));
         list.addView(card);
     }
 
@@ -506,6 +543,72 @@ public class MainActivity extends Activity {
         list.addView(card);
     }
 
+    /** Стиль интерфейса приложения: горизонтальная лента карточек-превью. */
+    void addInterfaceStyle() {
+        addSection("Стиль интерфейса");
+        final android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        View selCard = null;
+        LinearLayout row = new LinearLayout(this);
+        int cur = Ui.style(this);
+        for (int i = 0; i < Ui.STYLES.length; i++) {
+            final int st = i;
+            boolean on = cur == i;
+            int[] pal = Ui.palette(i, Ui.modeDark(this));
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 3));
+            GradientDrawable cb = Ui.round(this, Ui.CARD, 14);
+            if (on) cb.setStroke(Ui.dp(this, 2), Ui.ACCENT);
+            else cb.setStroke(Ui.dp(this, 1), Ui.HINT);
+            card.setBackground(cb);
+
+            FrameLayout pv = new FrameLayout(this);
+            GradientDrawable pb = Ui.round(this, pal[0], 9);
+            pb.setStroke(Ui.dp(this, 1), (pal[3] & 0x00FFFFFF) | 0x33000000);
+            pv.setBackground(pb);
+            View bar = new View(this);
+            GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{pal[4], pal[5]});
+            float rr = Ui.dp(this, 7);
+            bg.setCornerRadii(new float[]{rr, rr, rr, rr, rr * 1.6f, rr * 1.6f, rr * 1.6f, rr * 1.6f});
+            bar.setBackground(bg);
+            pv.addView(bar, new FrameLayout.LayoutParams(-1, Ui.dp(this, 17)));
+            View cd = new View(this);
+            cd.setBackground(Ui.round(this, pal[1], 4));
+            FrameLayout.LayoutParams cl = new FrameLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 9));
+            cl.leftMargin = Ui.dp(this, 7); cl.topMargin = Ui.dp(this, 23);
+            pv.addView(cd, cl);
+            View dot = new View(this);
+            GradientDrawable dg = new GradientDrawable();
+            dg.setShape(GradientDrawable.OVAL);
+            dg.setColor(pal[2]);
+            dot.setBackground(dg);
+            FrameLayout.LayoutParams dl = new FrameLayout.LayoutParams(Ui.dp(this, 9), Ui.dp(this, 9));
+            dl.leftMargin = Ui.dp(this, 7); dl.topMargin = Ui.dp(this, 36);
+            pv.addView(dot, dl);
+            View line = new View(this);
+            line.setBackground(Ui.round(this, pal[3] & 0x00FFFFFF | 0x88000000, 2));
+            FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(Ui.dp(this, 28), Ui.dp(this, 3));
+            ll.leftMargin = Ui.dp(this, 20); ll.topMargin = Ui.dp(this, 39);
+            pv.addView(line, ll);
+            card.addView(pv, new LinearLayout.LayoutParams(-1, Ui.dp(this, 48)));
+
+            TextView lb = Ui.text(this, Ui.STYLES[i], 10.5f, on ? Ui.ACCENT_TEXT : Ui.MUTED, on);
+            lb.setGravity(Gravity.CENTER);
+            lb.setSingleLine(true);
+            lb.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            card.addView(lb, Ui.margins(this, new LinearLayout.LayoutParams(-1, -2), 0, 2, 0, 0));
+
+            card.setContentDescription(Ui.STYLES[i]);
+            card.setOnClickListener(v -> { if (st != Ui.style(this)) { Ui.setStyle(this, st); Anim.recreateFade(this); } });
+            if (on) selCard = card;
+            row.addView(card, Ui.margins(this, new LinearLayout.LayoutParams(Ui.dp(this, 92), Ui.dp(this, 68)), 0, 0, 8, 0));
+        }
+        hs.addView(row);
+        list.addView(hs, Ui.lp(-1, -2));
+        if (selCard != null) { final View sc = selCard; hs.post(() -> hs.scrollTo(Math.max(0, sc.getLeft() - Ui.dp(this, 16)), 0)); }
+    }
+
     void addSection(String s) {
         list.addView(Ui.text(this, s, 14, Ui.MUTED, true), Ui.margins(this, Ui.lp(-2, -2), 6, 14, 0, 8));
     }
@@ -525,6 +628,8 @@ public class MainActivity extends Activity {
         list.addView(pvBox, Ui.margins(this, Ui.lp(-1, Ui.dp(this, 78)), 0, 0, 0, 10));
 
         final WStyle ws = WStyle.get(this);
+        android.widget.HorizontalScrollView tilesScroll = new android.widget.HorizontalScrollView(this);
+        tilesScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout tiles = new LinearLayout(this);
         for (int i = 0; i < WStyle.NAMES.length; i++) {
             final int th = i;
@@ -535,17 +640,20 @@ public class MainActivity extends Activity {
             int c2 = i == WStyle.CUSTOM ? (ws.theme == WStyle.CUSTOM ? ws.c2 : WStyle.sp(this).getInt("c2", 0xFF334455)) : WStyle.PRESETS[i][1];
             GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{c1, c2});
             g.setCornerRadius(Ui.dp(this, 12));
+            g.setStroke(Ui.dp(this, 1), Ui.HINT);
             d.setBackground(g);
-            d.setAlpha(on ? 1f : 0.6f);
+            d.setContentDescription(WStyle.NAMES[i]);
+            d.setAlpha(on ? 1f : 0.75f);
             d.setOnClickListener(x -> {
                 if (th == WStyle.CUSTOM) { customColors(); return; }
                 WStyle.putTheme(this, th);
                 ScheduleWidget.updateAll(this);
                 render();
             });
-            tiles.addView(d, Ui.margins(this, new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1), 0, 0, 6, 0));
+            tiles.addView(d, Ui.margins(this, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 40)), 0, 0, 6, 0));
         }
-        list.addView(tiles, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 6));
+        tilesScroll.addView(tiles);
+        list.addView(tilesScroll, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 6));
 
         slider("Прозрачность фона", 30, 100, ws.alpha, "%", v -> WStyle.putAlpha(this, v));
         slider("Размер текста", 80, 130, ws.scale, "%", v -> WStyle.putScale(this, v));

@@ -58,16 +58,38 @@ public class KeyQrActivity extends Activity {
         root.addView(hint, Ui.margins(this, Ui.lp(-1, -2), 0, 6, 0, 16));
 
         int w = getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 32);
-        int h = getResources().getDisplayMetrics().heightPixels - Ui.dp(this, 260);
+        int h = getResources().getDisplayMetrics().heightPixels - Ui.dp(this, 370);
         int side = Math.max(Ui.dp(this, 200), Math.min(w, h));
         root.addView(new QrView(this, qr), new LinearLayout.LayoutParams(side, side));
 
         counter = Ui.text(this, "Закроется через " + SECONDS + " с", 14, Ui.MUTED, true);
-        root.addView(counter, Ui.margins(this, Ui.lp(-2, -2), 0, 16, 0, 8));
+        root.addView(counter, Ui.margins(this, Ui.lp(-2, -2), 0, 12, 0, 6));
+        TextView alt = Ui.text(this, "Если сканер не открывает ссылку: скопируйте ключ и вставьте в Настройки → «Вставить ключ автора»", 12, Ui.MUTED, false);
+        alt.setGravity(Gravity.CENTER);
+        root.addView(alt, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 8));
+        final String tok = token;
+        TextView copy = Ui.pill(this, "Скопировать ключ", Ui.CARD, Ui.ACCENT_TEXT);
+        copy.setOnClickListener(v -> {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null) return;
+            android.content.ClipData cd = android.content.ClipData.newPlainText("Ключ GitHub", tok);
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                android.os.PersistableBundle pb = new android.os.PersistableBundle();
+                pb.putBoolean("android.content.extra.IS_SENSITIVE", true);
+                cd.getDescription().setExtras(pb);
+            }
+            cm.setPrimaryClip(cd);
+            Toast.makeText(this, "Ключ скопирован", Toast.LENGTH_SHORT).show();
+        });
+        root.addView(copy, Ui.margins(this, Ui.lp(-2, -2), 0, 0, 0, 8));
         TextView close = Ui.pill(this, "Закрыть", Ui.ACCENT, 0xFFFFFFFF);
         close.setOnClickListener(v -> finish());
         root.addView(close);
-        setContentView(root);
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setBackgroundColor(Ui.BG);
+        sv.setFillViewport(true);
+        sv.addView(root);
+        setContentView(sv);
     }
 
     @Override protected void onResume() {

@@ -41,7 +41,7 @@ public class TimesActivity extends Activity {
 
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setBackgroundResource(R.drawable.bg_head);
+        head.setBackground(ThemeBg.header(this));
         head.setPadding(Ui.dp(this, 20), Ui.dp(this, 40), Ui.dp(this, 20), Ui.dp(this, 18));
         TextView back = Ui.text(this, "←", 24, 0xFFFFFFFF, true);
         back.setOnClickListener(v -> finish());

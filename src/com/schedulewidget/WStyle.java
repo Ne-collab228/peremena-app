@@ -11,11 +11,13 @@ import android.graphics.Shader;
 
 /** Внешний вид виджета: цвета, прозрачность, размер текста. */
 class WStyle {
-    static final String[] NAMES = {"Океан", "Закат", "Лес", "Ночь", "Сирень", "Свой"};
+    static final String[] NAMES = {"Океан", "Закат", "Лес", "Ночь", "Сирень", "Nothing", "Чёрный", "Авиация", "Киберпанк", "Бумага", "Свой"};
     static final int[][] PRESETS = {
         {0xFF1E3C72, 0xFF2A5298}, {0xFFFF512F, 0xFFDD2476}, {0xFF134E5E, 0xFF4C9A6A},
-        {0xFF232526, 0xFF485563}, {0xFF667EEA, 0xFF764BA2}};
-    static final int CUSTOM = 5;
+        {0xFF232526, 0xFF485563}, {0xFF667EEA, 0xFF764BA2},
+        {0xFF000000, 0xFF2B2B2B}, {0xFF000000, 0xFF000000}, {0xFF0A1F3D, 0xFF1F4E8C},
+        {0xFF1B0B3A, 0xFF9C1070}, {0xFF6B3F18, 0xFF94592A}};
+    static final int CUSTOM = 10;
 
     int theme, c1, c2, alpha, scale;   // alpha 30..100 %, scale 80..130 %
 
@@ -24,6 +26,14 @@ class WStyle {
     static WStyle get(Context c) {
         SharedPreferences p = sp(c);
         WStyle s = new WStyle();
+        if (!p.contains("v2")) {   // в старых версиях «Свой» имел номер 5
+            if (p.getInt("theme_all", 0) == 5) p.edit().putInt("theme_all", 8).apply();   // тогда «Свой» = 8
+            p.edit().putBoolean("v2", true).apply();
+        }
+        if (!p.contains("v3")) {   // до v3 «Свой» имел номер 8, теперь CUSTOM
+            if (p.getInt("theme_all", 0) == 8) p.edit().putInt("theme_all", CUSTOM).apply();
+            p.edit().putBoolean("v3", true).apply();
+        }
         s.theme = Math.max(0, Math.min(CUSTOM, p.getInt("theme_all", 0)));
         s.alpha = p.getInt("alpha", 100);
         s.scale = p.getInt("scale", 100);

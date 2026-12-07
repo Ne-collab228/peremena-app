@@ -41,6 +41,21 @@ public class Sync {
 
     public static void setToken(Context c, String t) { sp(c).edit().putString("token", t.trim()).apply(); }
 
+    /** Достаёт токен из «голого» ключа или ссылки peremena://key?t=…; null, если не похоже на ключ. */
+    static String parseKey(String s) {
+        if (s == null) return null;
+        String t = s.trim();
+        if (t.toLowerCase(java.util.Locale.ROOT).startsWith("peremena:")) {
+            try {
+                t = android.net.Uri.parse(t).getQueryParameter("t");
+            } catch (Exception e) { return null; }
+            if (t == null) return null;
+            t = t.trim();
+        }
+        if (t.length() < 20 || t.length() > 300 || !t.matches("(ghp_|github_pat_|gho_|ghs_|ghu_)[A-Za-z0-9_]+")) return null;
+        return t;
+    }
+
     /** Телефон автора: есть токен, значит расписание правится здесь и не перезаписывается с сервера. */
     public static boolean isAuthor(Context c) { return !token(c).isEmpty(); }
 
