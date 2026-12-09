@@ -13,6 +13,7 @@ class Ui {
     static int BG = 0xFFF2F4F9, CARD = 0xFFFFFFFF, CARD_RUN = 0xFFE3ECFF, BADGE_OFF = 0xFFE6EAF2;
     static int TEXT = 0xFF1B2433, MUTED = 0xFF7A8499, HINT = 0xFFB0B8C8;
     static boolean dark;
+    static float SCALE = 1f;   // масштаб текста приложения (настройка «Размер текста»)
     static int style;   // 0 обычный, 1 Nothing, 2 чёрный (AMOLED), 3 авиация, 4 океан, 5 закат, 6 лес, 7 сирень, 8 киберпанк, 9 бумага
     static final String[] STYLES = {"Обычный", "Nothing", "Чёрный", "Авиация", "Океан", "Закат", "Лес", "Сирень", "Киберпанк", "Бумага", "Стекло"};
 
@@ -133,6 +134,7 @@ class Ui {
     /** Вызывать в onCreate до super.onCreate: выставляет цвета и тему окна. */
     static void init(android.app.Activity a) {
         style = style(a);
+        SCALE = AppStyle.scale(a) / 100f;
         dark = isDark(a);
         int[] f = full(style, dark);
         BG = f[0]; CARD = f[1]; ACCENT = f[2]; TEXT = f[3];
@@ -156,7 +158,7 @@ class Ui {
     static TextView text(Context c, String s, float sp, int color, boolean bold) {
         TextView t = new TextView(c);
         t.setText(s);
-        t.setTextSize(sp);
+        t.setTextSize(sp * SCALE);
         t.setTextColor(color);
         t.setTypeface(typeface(c, bold));
         return t;

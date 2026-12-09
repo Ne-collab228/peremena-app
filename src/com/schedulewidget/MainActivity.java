@@ -58,14 +58,17 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putInt("tab", tab);
+        out.putInt("sel", sel);
     }
 
     @Override protected void onCreate(Bundle b) {
         Ui.init(this);
         super.onCreate(b);
-        if (b != null) tab = b.getInt("tab", 0);
         Schedule.prune(this);
         sel = Math.min(5, Schedule.dowOf(Calendar.getInstance()));
+        if (AppStyle.startDay(this) > 0) sel = AppStyle.startDay(this) - 1;
+        tab = AppStyle.startTab(this);
+        if (b != null) { tab = b.getInt("tab", tab); sel = b.getInt("sel", sel); }   // пересоздание (смена стиля) — остаёмся на месте
 
         // прозрачные системные панели: контент идёт под ними, иконки светлые/тёмные по теме
         getWindow().setStatusBarColor(0);
@@ -607,7 +610,9 @@ public class MainActivity extends Activity {
 
     // ==================== ВКЛАДКА «НАСТРОЙКИ» ====================
     void renderSettings() {
+        int first = list.getChildCount();
         addInterfaceStyle();
+        SettingsUi.appearance(this);
         addPreview();
         addNotifySettings();
         addChangeNotifySettings();
@@ -623,6 +628,7 @@ public class MainActivity extends Activity {
             addUserTools();
             addDevEntry();
         }
+        SettingsUi.organize(this, list, first);   // разделы: порядок по важности + сворачивание
     }
 
     // ---------- уведомление о заменах ----------
@@ -670,6 +676,7 @@ public class MainActivity extends Activity {
     void addDevEntry() {
         TextView dv = Ui.text(this, "Я разработчик", 12, Ui.HINT, false);
         dv.setPadding(Ui.dp(this, 6), Ui.dp(this, 16), Ui.dp(this, 6), Ui.dp(this, 16));
+        dv.setTag("tail");
         dv.setOnClickListener(v -> passwordDialog());
         list.addView(dv, Ui.margins(this, Ui.lp(-2, -2), 0, 16, 0, 0));
     }
@@ -708,14 +715,14 @@ public class MainActivity extends Activity {
     /** Стиль интерфейса приложения: горизонтальная лента карточек-превью. */
     void addInterfaceStyle() {
         addSection("Стиль интерфейса");
-        final android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
-        hs.setHorizontalScrollBarEnabled(false);
-        View selCard = null;
-        LinearLayout row = new LinearLayout(this);
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout row = null;
         int cur = Ui.style(this);
         for (int i = 0; i < Ui.STYLES.length; i++) {
             final int st = i;
             boolean on = cur == i;
+            if (i % 3 == 0) { row = new LinearLayout(this); grid.addView(row, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 8)); }
             int[] pal = Ui.palette(i, Ui.modeDark(this));
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
@@ -765,17 +772,15 @@ public class MainActivity extends Activity {
 
             card.setContentDescription(Ui.STYLES[i]);
             card.setOnClickListener(v -> { if (st != Ui.style(this)) { Ui.setStyle(this, st); Anim.recreateFade(this); } });
-            if (on) selCard = card;
-            row.addView(card, Ui.margins(this, new LinearLayout.LayoutParams(Ui.dp(this, 92), Ui.dp(this, 68)), 0, 0, 8, 0));
+            row.addView(card, Ui.margins(this, new LinearLayout.LayoutParams(0, Ui.dp(this, 76), 1), i % 3 == 0 ? 0 : 4, 0, i % 3 == 2 ? 0 : 4, 0));
         }
-        hs.addView(row);
-        list.addView(hs, Ui.lp(-1, -2));
-        if (selCard != null) { final View sc = selCard; hs.post(() -> hs.scrollTo(Math.max(0, sc.getLeft() - Ui.dp(this, 16)), 0)); }
+        list.addView(grid, Ui.lp(-1, -2));
     }
 
     void addSection(String s) {
         TextView h = Ui.text(this, s.toUpperCase(new java.util.Locale("ru")), 12, Ui.MUTED, true);
         h.setLetterSpacing(Ui.style == 1 ? 0.12f : 0.06f);
+        h.setTag("sec");
         list.addView(h, Ui.margins(this, Ui.lp(-2, -2), 14, 20, 0, 7));
     }
 
