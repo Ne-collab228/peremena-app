@@ -18,12 +18,12 @@ class Notifier {
     static int remindMin(Context c) { return ui(c).getInt("remind", 0); }
     static boolean dndOn(Context c) { return ui(c).getBoolean("dnd", false); }
     static boolean lunchOn(Context c) { return ui(c).getBoolean("lunch_on", true); }
-    static boolean wanted(Context c) { return remindMin(c) > 0 || dndOn(c) || lunchOn(c); }
+    static boolean wanted(Context c) { return remindMin(c) > 0 || dndOn(c) || lunchOn(c) || Deadline.hasUpcoming(c); }
 
     /** Ближайший момент, когда нужно отправить напоминание (или Long.MAX_VALUE). */
     static long nextNotify(Context c, long now) {
         int rm = remindMin(c);
-        if (rm <= 0) return Long.MAX_VALUE;
+        if (rm <= 0) return Deadline.nextNotify(c, now);
         Calendar cal = Calendar.getInstance();
         cal.setTimeInMillis(now);
         long best = Long.MAX_VALUE;
@@ -35,11 +35,12 @@ class Notifier {
                 if (t > now && t < best) best = t;
             }
         }
-        return best;
+        return Math.min(best, Deadline.nextNotify(c, now));
     }
 
     static void run(Context c, Schedule.State st, long now) {
         remind(c, now);
+        Deadline.run(c, now);
         dnd(c, st);
         lunch(c, st, now);
     }

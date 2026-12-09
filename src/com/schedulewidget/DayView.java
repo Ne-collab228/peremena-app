@@ -178,6 +178,8 @@ class DayView {
         }
 
         addHeader(a, date, isToday, count, firstStart, lastEnd, dev);
+        addDeadlines(a, Schedule.dkey(date));
+        if (isToday && vacName == null) addVacCountdown(a);
 
         if (vacName != null) {
             addEmpty(a, "🏖", vacName, vacUntil(a, date), dev);
@@ -258,6 +260,12 @@ class DayView {
             list.addView(hc, Ui.margins(a, Ui.lp(-1, -2), 0, 4, 0, 8));
         }
 
+        TextView addDl = Ui.pill(a, "📌 Контрольная или дедлайн", 0, Ui.ACCENT_TEXT);
+        Glass.apply(addDl, 18, Ui.ACCENT, 0.3f);
+        final int dlKey = Schedule.dkey(date);
+        addDl.setOnClickListener(v -> deadlineDialog(a, dlKey));
+        list.addView(addDl, Ui.margins(a, Ui.lp(-1, -2), 0, 6, 0, 0));
+
         if (dev) {
             TextView add = Ui.pill(a, "＋ Добавить урок", Ui.ACCENT, 0xFFFFFFFF);
             add.setOnClickListener(v -> a.editLesson(a.sel, -1));
@@ -266,6 +274,56 @@ class DayView {
 
         String ak = a.sel + "|" + Homework.dateStr(date);
         if (!ak.equals(animKey)) { animKey = ak; appear(list, lunchViews); }
+    }
+
+    // ==================== контрольные, дедлайны, отсчёт до каникул ====================
+    /** Карточка «📌 …» с пометками на эту дату; долгое нажатие на строку удаляет. */
+    static void addDeadlines(final MainActivity a, int dateKey) {
+        List<Deadline.Item> l = Deadline.forDate(a, dateKey);
+        if (l.isEmpty()) return;
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(a, 14), Ui.dp(a, 10), Ui.dp(a, 14), Ui.dp(a, 10));
+        Glass.apply(box, 18, WARN, 0.25f);
+        for (final Deadline.Item it : l) {
+            TextView tv = Ui.text(a, "📌 " + it.text, 14, Ui.TEXT, true);
+            tv.setPadding(0, Ui.dp(a, 3), 0, Ui.dp(a, 3));
+            tv.setOnLongClickListener(v -> {
+                new android.app.AlertDialog.Builder(a, Ui.dialogTheme()).setTitle("Удалить пометку?").setMessage(it.text)
+                        .setPositiveButton("Удалить", (d, w) -> { Deadline.remove(a, it.id); a.render(); })
+                        .setNegativeButton("Отмена", null).show();
+                return true;
+            });
+            box.addView(tv);
+        }
+        a.list.addView(box, Ui.margins(a, Ui.lp(-1, -2), 0, 0, 0, 10));
+    }
+
+    static void deadlineDialog(final MainActivity a, final int dateKey) {
+        final android.widget.EditText et = new android.widget.EditText(a);
+        et.setHint("Например: контрольная по физике");
+        et.setSingleLine(true);
+        et.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        new android.app.AlertDialog.Builder(a, Ui.dialogTheme()).setTitle("На " + fullDate(Deadline.cal(dateKey)))
+                .setMessage("Напомню вечером накануне (18:00) и утром в день (7:30). Пометка только на этом телефоне. Удалить: долгое нажатие на пометку.")
+                .setView(et)
+                .setPositiveButton("Добавить", (d, w) -> {
+                    String t = et.getText().toString().trim();
+                    if (t.isEmpty()) return;
+                    Deadline.add(a, dateKey, t);
+                    a.render();
+                })
+                .setNegativeButton("Отмена", null).show();
+    }
+
+    /** «🏖 До каникул: 12 дней» — строка под заголовком сегодняшнего дня. */
+    static void addVacCountdown(MainActivity a) {
+        String[] nm = new String[1];
+        int n = Deadline.daysToVacation(a, nm);
+        if (n < 0) return;
+        String s = n == 0 ? "🏖 " + nm[0] + " начинаются сегодня после уроков" : "🏖 До каникул: " + Deadline.days(n);
+        TextView tv = Ui.text(a, s, 13, Ui.ACCENT_TEXT, true);
+        a.list.addView(tv, Ui.margins(a, Ui.lp(-2, -2), 6, 0, 0, 10));
     }
 
     // ==================== заголовок дня ====================
