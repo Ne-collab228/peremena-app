@@ -512,6 +512,13 @@ class DayView {
                 usedHw.addAll(hws);
                 addHwBlock(a, card, hws, running, Homework.dateStr(date) + "#" + num);
             }
+            final String ds = Homework.dateStr(date), subj = eff;
+            if (dev) {
+            TextView addHw = Ui.text(a, hws.isEmpty() ? "＋ Добавить ДЗ" : "＋ ещё ДЗ", 12, onAcc ? 0xFFFFFFFF : Ui.ACCENT_TEXT, true);
+            addHw.setPadding(0, Ui.dp(a, 6), Ui.dp(a, 12), Ui.dp(a, 4));
+            addHw.setOnClickListener(v -> addHomeworkDialog(a, subj, ds));
+            card.addView(addHw, Ui.margins(a, Ui.lp(-2, -2), 0, hws.isEmpty() ? 6 : 0, 0, 0));
+            }
         }
 
         if (dev) card.setOnClickListener(v -> a.editLesson(a.sel, num));
@@ -620,6 +627,26 @@ class DayView {
         card.addView(box, Ui.margins(a, Ui.lp(-1, -2), 0, 10, 0, 0));
     }
 
+    /** Диалог «своё ДЗ»: для случая, когда задания нет в Госуслугах. */
+    static void addHomeworkDialog(final MainActivity a, final String subject, final String date) {
+        final android.widget.EditText et = new android.widget.EditText(a);
+        et.setHint("Что задали");
+        et.setMinLines(2);
+        et.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        new android.app.AlertDialog.Builder(a, Ui.dialogTheme()).setTitle("ДЗ: " + subject)
+                .setMessage("Это задание будет только у вас на телефоне. Удалить: долгое нажатие на задание.")
+                .setView(et)
+                .setPositiveButton("Добавить", (d, w) -> {
+                    String t = et.getText().toString().trim();
+                    if (t.isEmpty()) return;
+                    Homework.addManual(a, subject, t, date);
+                    ScheduleWidget.updateAll(a.getApplicationContext());
+                    a.render();
+                })
+                .setNegativeButton("Отмена", null).show();
+    }
+
     /** Строки ДЗ с кружком-отметкой «готово». */
     static void addHwItems(final MainActivity a, LinearLayout into, List<Homework.Item> hws, boolean withSubject, final Runnable onChange) {
         for (final Homework.Item it : hws) {
@@ -646,6 +673,15 @@ class DayView {
                 setDone(a, it, !isDone(a, it));
                 paint.run();
                 if (onChange != null) onChange.run();
+            });
+            if (Homework.isManual(it)) row.setOnLongClickListener(v -> {
+                new android.app.AlertDialog.Builder(a, Ui.dialogTheme()).setTitle("Удалить это ДЗ?").setMessage(it.text)
+                        .setPositiveButton("Удалить", (d, w) -> {
+                            Homework.removeManual(a, it.id);
+                            ScheduleWidget.updateAll(a.getApplicationContext());
+                            a.render();
+                        }).setNegativeButton("Отмена", null).show();
+                return true;
             });
             into.addView(row, Ui.lp(-1, -2));
         }

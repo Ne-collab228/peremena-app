@@ -105,6 +105,7 @@ public class HomeworkLoginActivity extends Activity {
             final int n = Homework.ingest(HomeworkLoginActivity.this, studentId, json);
             if (n < 0) { setInfo("Не удалось разобрать ответ сервера"); return; }
             done = true;
+            try { String ck = CookieManager.getInstance().getCookie(Homework.HOST); if (ck != null) Homework.sp(HomeworkLoginActivity.this).edit().putString("cookie", ck).apply(); } catch (Exception ignored) { }
             if (Sync.isAuthor(HomeworkLoginActivity.this)) Sync.publishHomework(HomeworkLoginActivity.this);   // поток моста — не главный
             ScheduleWidget.updateAll(getApplicationContext());
             runOnUiThread(() -> {

@@ -53,7 +53,7 @@ public class Homework {
 
     static void saveUserAgent(Context c, String ua) { sp(c).edit().putString("ua", ua).apply(); }
 
-    /** Выйти: забыть ученика, ДЗ и сессию Госуслуг. */
+    /** Выйти: забыть ученика, ДЗ и сессию Госуслуг (свои вручную добавленные ДЗ остаются). */
     public static void logout(Context c) {
         sp(c).edit().clear().apply();
         try {
@@ -98,8 +98,40 @@ public class Homework {
 
     /** ДЗ: свои из Госуслуг, а если входа нет и есть общие данные — общие. */
     public static List<Item> all(Context c) {
-        if (!linked(c) && hasShared(c)) return read(shared(c).getString("items", "[]"));
-        return own(c);
+        List<Item> r = new ArrayList<>((!linked(c) && hasShared(c)) ? read(shared(c).getString("items", "[]")) : own(c));
+        r.addAll(manual(c));
+        return r;
+    }
+
+    // ---------- ДЗ, добавленные вручную ----------
+    static SharedPreferences mine(Context c) { return c.getSharedPreferences("hwmine", Context.MODE_PRIVATE); }
+
+    public static List<Item> manual(Context c) { return read(mine(c).getString("items", "[]")); }
+
+    public static boolean isManual(Item it) { return it.id.startsWith("m"); }
+
+    /** Добавить своё ДЗ к уроку (subject) на дату ready (yyyy-MM-dd). */
+    public static void addManual(Context c, String subject, String text, String ready) {
+        try {
+            JSONArray a = new JSONArray(mine(c).getString("items", "[]"));
+            Calendar old = Calendar.getInstance();
+            old.add(Calendar.DAY_OF_YEAR, -45);
+            String lim = dateStr(old);
+            JSONArray out = new JSONArray();
+            for (int i = 0; i < a.length(); i++) if (a.getJSONObject(i).optString("r").compareTo(lim) >= 0) out.put(a.getJSONObject(i));
+            out.put(new JSONObject().put("id", "m" + System.currentTimeMillis()).put("s", subject).put("t", text.trim())
+                    .put("i", dateStr(Calendar.getInstance())).put("r", ready));
+            mine(c).edit().putString("items", out.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    public static void removeManual(Context c, String id) {
+        try {
+            JSONArray a = new JSONArray(mine(c).getString("items", "[]"));
+            JSONArray out = new JSONArray();
+            for (int i = 0; i < a.length(); i++) if (!a.getJSONObject(i).optString("id").equals(id)) out.put(a.getJSONObject(i));
+            mine(c).edit().putString("items", out.toString()).apply();
+        } catch (Exception ignored) { }
     }
 
     /** Только свои ДЗ из Госуслуг. */
@@ -170,6 +202,15 @@ public class Homework {
     private static String syncNow(Context c) {
         String cookie = null;
         try { cookie = CookieManager.getInstance().getCookie(HOST); } catch (Exception ignored) { }
+        // WebView мог потерять сессионные cookie (перезапуск, чистка памяти) — вернём сохранённую копию
+        if ((cookie == null || cookie.isEmpty()) && !sp(c).getString("cookie", "").isEmpty()) {
+            cookie = sp(c).getString("cookie", "");
+            try {
+                CookieManager cm = CookieManager.getInstance();
+                for (String part : cookie.split(";\\s*")) cm.setCookie(HOST, part + "; Max-Age=2592000; Path=/; Secure");
+                cm.flush();
+            } catch (Exception ignored) { }
+        }
         if (cookie == null || cookie.isEmpty()) { fail(c, "Нужно войти через Госуслуги"); return status(c); }
         try {
             String[] r = http(c, "GET", "/api/myschool/v2/auth/student?role=student&_=" + Math.random(), null, cookie);
@@ -186,6 +227,10 @@ public class Homework {
             if (r[0].equals("401") || r[0].equals("403")) { fail(c, "Сессия истекла — войдите снова"); return status(c); }
             if (!r[0].equals("200")) { fail(c, "Ошибка сервера (" + r[0] + ") при загрузке ДЗ"); return status(c); }
             if (ingest(c, sid, r[1]) < 0) fail(c, "Не удалось разобрать ответ сервера");
+            else {
+                // успешный запрос продлевает сессию на сервере; копию cookie держим про запас
+                try { String fresh = CookieManager.getInstance().getCookie(HOST); if (fresh != null && !fresh.isEmpty()) sp(c).edit().putString("cookie", fresh).apply(); } catch (Exception ignored) { }
+            }
         } catch (Exception e) {
             fail(c, "Нет связи с сервером");
         }
