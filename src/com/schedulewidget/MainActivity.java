@@ -610,6 +610,7 @@ public class MainActivity extends Activity {
         addInterfaceStyle();
         addPreview();
         addNotifySettings();
+        addChangeNotifySettings();
         if (DevMode.on(this)) {
             addSyncSettings();
             addHomeworkSettings();
@@ -622,6 +623,16 @@ public class MainActivity extends Activity {
             addUserTools();
             addDevEntry();
         }
+    }
+
+    // ---------- уведомление о заменах ----------
+    void addChangeNotifySettings() {
+        addSection("Замены в расписании");
+        LinearLayout card = card();
+        card.addView(GlassSwitch.row(this, "Уведомлять о заменах", Sync.notifyOn(this), c -> Sync.setNotifyOn(this, c)), Ui.lp(-1, -2));
+        card.addView(Ui.text(this, "Когда автор меняет уроки на сегодня-послезавтра (замена, отмена), придёт уведомление. Проверка идёт при открытии приложения.", 11, Ui.MUTED, false),
+                Ui.margins(this, Ui.lp(-2, -2), 0, 10, 0, 0));
+        list.addView(card);
     }
 
     // ---------- режим разработчика ----------

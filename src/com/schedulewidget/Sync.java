@@ -65,6 +65,10 @@ public class Sync {
 
     public static long appliedVersion(Context c) { return sp(c).getLong("v", 0); }
 
+    public static boolean notifyOn(Context c) { return sp(c).getBoolean("notify_changes", true); }
+
+    public static void setNotifyOn(Context c, boolean on) { sp(c).edit().putBoolean("notify_changes", on).apply(); }
+
     public static String status(Context c) { return sp(c).getString("status", ""); }
 
     public static long lastCheck(Context c) { return sp(c).getLong("try_at", 0); }
@@ -165,12 +169,16 @@ public class Sync {
                 if (r[2] != null) s.edit().putString("etag", (String) r[2]).apply();
                 return done(c, "Расписание актуально", false);
             }
+            final boolean first = appliedVersion(c) == 0;
+            final String[][][] before = first ? null : snapshot(c);
+            final String roomsBefore = Schedule.sp(c).getString("rooms", "");
             SharedPreferences.Editor e = Schedule.sp(c).edit();
             for (String k : KEYS) {
                 if (o.has(k) && !o.isNull(k)) e.putString(k, o.getString(k)); else e.remove(k);
             }
             e.putBoolean("vac_seed1", true);
             e.apply();
+            if (!first) notifyIfChanged(c, before, roomsBefore);
             SharedPreferences.Editor se = s.edit().putLong("v", v);
             if (r[2] != null) se.putString("etag", (String) r[2]); else se.remove("etag");
             se.apply();
@@ -181,6 +189,54 @@ public class Sync {
         } catch (Exception e) {
             return done(c, "Нет связи: " + e.getClass().getSimpleName(), false);
         }
+    }
+
+    // ---------- уведомление об изменениях ----------
+    static final int NOTIFY_DAYS = 3;   // сегодня, завтра, послезавтра
+
+    /** Уроки на ближайшие дни: [день][номер урока] = название ("" — нет урока / каникулы). */
+    private static String[][][] snapshot(Context c) {
+        String[][][] r = new String[NOTIFY_DAYS][1][8];
+        for (int i = 0; i < NOTIFY_DAYS; i++) {
+            java.util.Calendar d = java.util.Calendar.getInstance();
+            d.add(java.util.Calendar.DAY_OF_MONTH, i);
+            boolean vac = Schedule.vacationAt(c, d) != null;
+            for (int n = 0; n < 8; n++) r[i][0][n] = vac ? "" : Schedule.effective(c, d, n);
+        }
+        return r;
+    }
+
+    private static String low(String s) { return s.toLowerCase(new java.util.Locale("ru")); }
+
+    /** Сравнить расписание до и после применения общего файла и показать одно сводное уведомление. */
+    private static void notifyIfChanged(Context c, String[][][] before, String roomsBefore) {
+        try {
+            if (!notifyOn(c) || before == null) return;
+            String[][][] after = snapshot(c);
+            java.util.List<String> lines = new java.util.ArrayList<>();
+            for (int i = 0; i < NOTIFY_DAYS; i++) {
+                java.util.Calendar d = java.util.Calendar.getInstance();
+                d.add(java.util.Calendar.DAY_OF_MONTH, i);
+                String day = i == 0 ? "Сегодня" : i == 1 ? "Завтра" : Schedule.DAY_FULL[Schedule.dowOf(d)];
+                for (int n = 0; n < 8; n++) {
+                    String o = before[i][0][n], w = after[i][0][n];
+                    if (o.equals(w)) continue;
+                    if (w.isEmpty()) lines.add(day + " отменён урок: " + low(o));
+                    else if (o.isEmpty()) lines.add(day + " добавлен урок: " + low(w));
+                    else lines.add(day + " замена: вместо " + low(o) + " — " + low(w));
+                }
+            }
+            if (lines.isEmpty()) {
+                if (roomsBefore.equals(Schedule.sp(c).getString("rooms", ""))) return;
+                lines.add("Изменились кабинеты");
+            }
+            StringBuilder all = new StringBuilder();
+            for (String l : lines) all.append(all.length() == 0 ? "" : "\n").append(l);
+            String fp = Schedule.dkey(java.util.Calendar.getInstance()) + "|" + all;
+            if (fp.equals(sp(c).getString("notif_fp", ""))) return;
+            sp(c).edit().putString("notif_fp", fp).apply();
+            SyncReceiver.notifyChanged(c, lines.get(0) + (lines.size() > 1 ? " (и ещё " + (lines.size() - 1) + ")" : ""), all.toString());
+        } catch (Exception ignored) { }
     }
 
     /** Не автор: скачать общий файл ДЗ (с ETag). Возвращает true, если данные изменились. */

@@ -14,14 +14,15 @@ public class SyncReceiver extends BroadcastReceiver {
         Sync.cancelLegacyAlarm(c.getApplicationContext());   // добить будильник старой версии
     }
 
-    static void notifyChanged(Context c) {
+    static void notifyChanged(Context c, String text, String full) {
         try {
             NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
             nm.createNotificationChannel(new NotificationChannel("sync", "Изменения расписания", NotificationManager.IMPORTANCE_DEFAULT));
             PendingIntent pi = PendingIntent.getActivity(c, 8, new Intent(c, MainActivity.class),
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
             nm.notify(88, new Notification.Builder(c, "sync").setSmallIcon(R.drawable.ic_launcher)
-                    .setContentTitle("Расписание изменилось").setContentText("Автор обновил расписание — оно уже применено")
+                    .setContentTitle("Расписание изменилось").setContentText(text)
+                    .setStyle(new Notification.BigTextStyle().bigText(full))
                     .setContentIntent(pi).setAutoCancel(true).build());
         } catch (Exception ignored) { }
     }
