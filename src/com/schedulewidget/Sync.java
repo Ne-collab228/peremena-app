@@ -131,7 +131,8 @@ public class Sync {
                 boolean editor = isAuthor(app) && DevMode.on(app);   // телефон, где правят и публикуют
                 if (isAuthor(app) && Homework.linked(app)) {
                     if (Homework.stale(app, Homework.STALE_MS)) {
-                        Homework.sync(app);   // сам публикует ДЗ, если оно изменилось
+                        String hr = Homework.sync(app);   // сам публикует ДЗ, если оно изменилось
+                        if (!hr.startsWith("Обновлено")) publishHomework(app);   // не вышло обновить — всё равно догнать публикацию своих ДЗ
                         changed = true;
                     } else {
                         publishHomework(app); // догнать публикацию (если ДЗ загрузил виджет); без изменений — ничего не отправит
@@ -303,10 +304,15 @@ public class Sync {
         if (!Homework.linked(c)) return "Сначала войдите через Госуслуги";
         try {
             java.util.List<Homework.Item> list = new java.util.ArrayList<>(Homework.own(c));
-            list.addAll(Homework.manual(c));   // свои ДЗ автора тоже уходят всем
+            java.util.Calendar old = java.util.Calendar.getInstance();
+            old.add(java.util.Calendar.DAY_OF_YEAR, -45);
+            String lim = Homework.dateStr(old);
+            for (Homework.Item m : Homework.manual(c)) if (m.ready.compareTo(lim) >= 0) list.add(m);   // свои ДЗ автора тоже уходят всем, но не старше 45 дней
+            java.util.Set<String> seen = new java.util.HashSet<>();
             java.util.List<String> rows = new java.util.ArrayList<>();
             java.util.Map<String, JSONObject> by = new java.util.HashMap<>();
             for (Homework.Item it : list) {
+                if (!seen.add(it.subject + "|" + it.text + "|" + it.ready)) continue;   // одинаковые не дублируем
                 JSONObject j = new JSONObject().put("s", it.subject).put("t", it.text).put("i", it.issue).put("r", it.ready);
                 String k = j.toString();
                 rows.add(k); by.put(k, j);

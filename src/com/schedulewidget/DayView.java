@@ -687,7 +687,9 @@ class DayView {
 
     /** Автор: сразу выкладывает ДЗ (в том числе вручную добавленные) в общий файл на GitHub. */
     static void publishMine(final MainActivity a) {
-        if (Sync.isAuthor(a)) a.runNet("Публикую ДЗ…", () -> Sync.publishHomework(a.getApplicationContext()));
+        if (!Sync.isAuthor(a)) return;
+        if (!Homework.linked(a)) { android.widget.Toast.makeText(a, "Задание сохранено у вас. Чтобы поделиться им, войдите через Госуслуги", android.widget.Toast.LENGTH_LONG).show(); return; }
+        a.runNet("Публикую ДЗ…", () -> Sync.publishHomework(a.getApplicationContext()));
     }
 
     /** Диалог «своё ДЗ»: для случая, когда задания нет в Госуслугах. */
@@ -698,7 +700,7 @@ class DayView {
         et.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         new android.app.AlertDialog.Builder(a, Ui.dialogTheme()).setTitle("ДЗ: " + subject)
-                .setMessage("Задание увидят все: оно уйдёт в общий файл на GitHub, если введён токен автора и выполнен вход через Госуслуги. Иначе останется только у вас. Удалить: долгое нажатие на задание.")
+                .setMessage((Sync.isAuthor(a) ? "Задание уйдёт всем через общий файл на GitHub (нужен вход через Госуслуги), иначе останется только у вас." : "Задание останется только у вас на телефоне.") + " Удалить: долгое нажатие на задание.")
                 .setView(et)
                 .setPositiveButton("Добавить", (d, w) -> {
                     String t = et.getText().toString().trim();
