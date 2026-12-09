@@ -240,13 +240,14 @@ public class Sync {
         }
     }
 
-    /** Автор: опубликовать ДЗ (предмет/текст/даты, без личных данных), только если содержимое изменилось. */
-    public static String publishHomework(Context c) {
+    /** Автор: опубликовать ДЗ из Госуслуг и добавленные вручную (предмет/текст/даты, без личных данных), только если содержимое изменилось. */
+    public static synchronized String publishHomework(Context c) {
         String tok = token(c);
         if (tok.isEmpty()) return "Нет токена автора";
         if (!Homework.linked(c)) return "Сначала войдите через Госуслуги";
         try {
-            java.util.List<Homework.Item> list = Homework.own(c);
+            java.util.List<Homework.Item> list = new java.util.ArrayList<>(Homework.own(c));
+            list.addAll(Homework.manual(c));   // свои ДЗ автора тоже уходят всем
             java.util.List<String> rows = new java.util.ArrayList<>();
             java.util.Map<String, JSONObject> by = new java.util.HashMap<>();
             for (Homework.Item it : list) {

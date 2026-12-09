@@ -627,6 +627,11 @@ class DayView {
         card.addView(box, Ui.margins(a, Ui.lp(-1, -2), 0, 10, 0, 0));
     }
 
+    /** Автор: сразу выкладывает ДЗ (в том числе вручную добавленные) в общий файл на GitHub. */
+    static void publishMine(final MainActivity a) {
+        if (Sync.isAuthor(a)) a.runNet("Публикую ДЗ…", () -> Sync.publishHomework(a.getApplicationContext()));
+    }
+
     /** Диалог «своё ДЗ»: для случая, когда задания нет в Госуслугах. */
     static void addHomeworkDialog(final MainActivity a, final String subject, final String date) {
         final android.widget.EditText et = new android.widget.EditText(a);
@@ -635,7 +640,7 @@ class DayView {
         et.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         new android.app.AlertDialog.Builder(a, Ui.dialogTheme()).setTitle("ДЗ: " + subject)
-                .setMessage("Это задание будет только у вас на телефоне. Удалить: долгое нажатие на задание.")
+                .setMessage("Задание увидят все: оно уйдёт в общий файл на GitHub, если введён токен автора и выполнен вход через Госуслуги. Иначе останется только у вас. Удалить: долгое нажатие на задание.")
                 .setView(et)
                 .setPositiveButton("Добавить", (d, w) -> {
                     String t = et.getText().toString().trim();
@@ -643,6 +648,7 @@ class DayView {
                     Homework.addManual(a, subject, t, date);
                     ScheduleWidget.updateAll(a.getApplicationContext());
                     a.render();
+                    publishMine(a);
                 })
                 .setNegativeButton("Отмена", null).show();
     }
@@ -680,6 +686,7 @@ class DayView {
                             Homework.removeManual(a, it.id);
                             ScheduleWidget.updateAll(a.getApplicationContext());
                             a.render();
+                            publishMine(a);
                         }).setNegativeButton("Отмена", null).show();
                 return true;
             });
