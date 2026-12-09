@@ -514,10 +514,10 @@ class DayView {
             }
             final String ds = Homework.dateStr(date), subj = eff;
             if (dev) {
-            TextView addHw = Ui.text(a, hws.isEmpty() ? "＋ Добавить ДЗ" : "＋ ещё ДЗ", 12, onAcc ? 0xFFFFFFFF : Ui.ACCENT_TEXT, true);
-            addHw.setPadding(0, Ui.dp(a, 6), Ui.dp(a, 12), Ui.dp(a, 4));
-            addHw.setOnClickListener(v -> addHomeworkDialog(a, subj, ds));
-            card.addView(addHw, Ui.margins(a, Ui.lp(-2, -2), 0, hws.isEmpty() ? 6 : 0, 0, 0));
+                TextView addHw = Ui.text(a, hws.isEmpty() ? "＋ Добавить ДЗ" : "＋ ещё ДЗ", 12, onAcc ? 0xFFFFFFFF : Ui.ACCENT_TEXT, true);
+                addHw.setPadding(0, Ui.dp(a, 6), Ui.dp(a, 12), Ui.dp(a, 4));
+                addHw.setOnClickListener(v -> addHomeworkDialog(a, subj, ds));
+                card.addView(addHw, Ui.margins(a, Ui.lp(-2, -2), 0, hws.isEmpty() ? 6 : 0, 0, 0));
             }
         }
 

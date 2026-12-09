@@ -108,10 +108,10 @@ public class Homework {
 
     public static List<Item> manual(Context c) { return read(mine(c).getString("items", "[]")); }
 
-    public static boolean isManual(Item it) { return it.id.startsWith("m"); }
+    public static boolean isManual(Item it) { return it.id.startsWith("my_"); }
 
     /** Добавить своё ДЗ к уроку (subject) на дату ready (yyyy-MM-dd). */
-    public static void addManual(Context c, String subject, String text, String ready) {
+    public static synchronized void addManual(Context c, String subject, String text, String ready) {
         try {
             JSONArray a = new JSONArray(mine(c).getString("items", "[]"));
             Calendar old = Calendar.getInstance();
@@ -119,13 +119,13 @@ public class Homework {
             String lim = dateStr(old);
             JSONArray out = new JSONArray();
             for (int i = 0; i < a.length(); i++) if (a.getJSONObject(i).optString("r").compareTo(lim) >= 0) out.put(a.getJSONObject(i));
-            out.put(new JSONObject().put("id", "m" + System.currentTimeMillis()).put("s", subject).put("t", text.trim())
+            out.put(new JSONObject().put("id", "my_" + System.currentTimeMillis()).put("s", subject).put("t", text.trim())
                     .put("i", dateStr(Calendar.getInstance())).put("r", ready));
             mine(c).edit().putString("items", out.toString()).apply();
         } catch (Exception ignored) { }
     }
 
-    public static void removeManual(Context c, String id) {
+    public static synchronized void removeManual(Context c, String id) {
         try {
             JSONArray a = new JSONArray(mine(c).getString("items", "[]"));
             JSONArray out = new JSONArray();
@@ -214,7 +214,7 @@ public class Homework {
         if (cookie == null || cookie.isEmpty()) { fail(c, "Нужно войти через Госуслуги"); return status(c); }
         try {
             String[] r = http(c, "GET", "/api/myschool/v2/auth/student?role=student&_=" + Math.random(), null, cookie);
-            if (r[0].equals("401") || r[0].equals("403")) { fail(c, "Сессия истекла — войдите снова"); return status(c); }
+            if (r[0].equals("401") || r[0].equals("403")) { sp(c).edit().remove("cookie").apply(); fail(c, "Сессия истекла — войдите снова"); return status(c); }
             if (!r[0].equals("200")) { fail(c, "Ошибка сервера (" + r[0] + ") при входе"); return status(c); }
             JSONArray st = new JSONArray(r[1]);
             if (st.length() == 0) { fail(c, "В аккаунте не найден ученик"); return status(c); }
@@ -224,7 +224,7 @@ public class Homework {
             for (String iv : intervals())
                 body.put(new JSONObject().put("interval_id", iv).put("obj_type", "student_homeworks_materials").put("student_id", sid));
             r = http(c, "POST", "/api/myschool/v1/datamart?_=" + Math.random(), body.toString(), cookie);
-            if (r[0].equals("401") || r[0].equals("403")) { fail(c, "Сессия истекла — войдите снова"); return status(c); }
+            if (r[0].equals("401") || r[0].equals("403")) { sp(c).edit().remove("cookie").apply(); fail(c, "Сессия истекла — войдите снова"); return status(c); }
             if (!r[0].equals("200")) { fail(c, "Ошибка сервера (" + r[0] + ") при загрузке ДЗ"); return status(c); }
             if (ingest(c, sid, r[1]) < 0) fail(c, "Не удалось разобрать ответ сервера");
             else {
@@ -258,6 +258,10 @@ public class Homework {
             os.close();
         }
         int code = h.getResponseCode();
+        try {   // сервер может обновить сессию через Set-Cookie — кладём в общее хранилище WebView
+            java.util.List<String> sc = h.getHeaderFields().get("Set-Cookie");
+            if (sc != null) { CookieManager cm = CookieManager.getInstance(); for (String x : sc) cm.setCookie(HOST, x); cm.flush(); }
+        } catch (Exception ignored) { }
         InputStream is = code >= 400 ? h.getErrorStream() : h.getInputStream();
         String text = "";
         if (is != null) {
