@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.util.Base64;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -77,6 +78,9 @@ public class Sync {
     static final String HW_PATH = "sync/homework.json";
     static final String HW_RAW = "https://raw.githubusercontent.com/" + REPO + "/main/" + HW_PATH;
     static final String HW_API = "https://api.github.com/repos/" + REPO + "/contents/" + HW_PATH;
+    static final String EX_PATH = "sync/extras.json";
+    static final String EX_RAW = "https://raw.githubusercontent.com/" + REPO + "/main/" + EX_PATH;
+    static final String EX_API = "https://api.github.com/repos/" + REPO + "/contents/" + EX_PATH;
     static final long OPEN_GAP_MS = 20 * 1000L;
     private static final AtomicBoolean busy = new AtomicBoolean();
     private static volatile long lastOpen = 0;
@@ -142,6 +146,10 @@ public class Sync {
                     changed |= pull(app).startsWith("Получено");
                     changed |= pullHomework(app);
                 }
+                try {
+                    if (!isAuthor(app)) changed |= pullExtras(app);
+                    else if (Extras.dirty(app)) publishExtras(app);   // догнать публикацию, если раньше не было сети
+                } catch (Exception ignored) { }
             } catch (Exception ignored) { }
             if (changed) {
                 ScheduleWidget.updateAll(app);
@@ -253,6 +261,62 @@ public class Sync {
             return ch;
         } catch (Exception e) {
             return false;
+        }
+    }
+
+    /** Не автор: скачать общий файл доп. материалов и контрольных (с ETag). true, если данные изменились. */
+    static boolean pullExtras(Context c) {
+        SharedPreferences s = sp(c);
+        try {
+            String et = Extras.hasShared(c) ? s.getString("ex_etag", null) : null;
+            Object[] r = fetch(EX_RAW + "?t=" + System.currentTimeMillis(), null, et);
+            if ((Integer) r[0] == 304) return false;
+            JSONObject o = new JSONObject(new String((byte[]) r[1], "UTF-8"));
+            if (!o.has("items")) return false;   // не тот файл — не трогаем то, что есть
+            boolean ch = Extras.saveShared(c, o.optLong("v", 0), o.optJSONArray("items"));
+            if (r[2] != null) s.edit().putString("ex_etag", (String) r[2]).apply();
+            return ch;
+        } catch (java.io.FileNotFoundException e) {
+            Extras.saveShared(c, 0, null);   // файла ещё нет — значит материалов нет
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Автор: выложить свои доп. материалы и контрольные (только не истёкшие) в sync/extras.json. */
+    public static synchronized String publishExtras(Context c) {
+        String tok = token(c);
+        if (tok.isEmpty()) return "Нет токена автора, материал сохранён только у вас";
+        try {
+            String sha = null;
+            try {
+                JSONObject cur = new JSONObject(new String(get(EX_API + "?ref=main", tok), "UTF-8"));
+                sha = cur.optString("sha", null);
+                if (!Extras.seeded(c)) {   // этот телефон ещё не видел файл: сначала берём чужое, потом дописываем своё
+                    String b64 = cur.optString("content", "").replace("\n", "");
+                    JSONArray ra = null;
+                    if (!b64.isEmpty()) ra = new JSONObject(new String(Base64.decode(b64, Base64.DEFAULT), "UTF-8")).optJSONArray("items");
+                    Extras.seed(c, ra);
+                }
+            } catch (java.io.FileNotFoundException ignored) { Extras.setSeeded(c); }   // файла ещё нет — создадим
+            long now = System.currentTimeMillis();
+            java.util.List<Extras.Item> l = new java.util.ArrayList<>();
+            for (Extras.Item it : Extras.mine(c)) if (it.exp > now) l.add(it);
+            JSONObject o = new JSONObject().put("v", now).put("items", Extras.toJson(l));
+            String content = Base64.encodeToString(o.toString().getBytes("UTF-8"), Base64.NO_WRAP);
+            JSONObject put = new JSONObject().put("message", "Доп. материалы обновлены").put("content", content).put("branch", "main");
+            if (sha != null) put.put("sha", sha);
+            send("PUT", EX_API, tok, put.toString());
+            Extras.setDirty(c, false);
+            return "Опубликовано. У остальных появится при ближайшем входе в приложение";
+        } catch (java.io.IOException e) {
+            String m = e.getMessage() == null ? "" : e.getMessage();
+            if (m.contains("401") || m.contains("403") || m.contains("404"))
+                return "GitHub не принял токен (нужен доступ Contents: Read and write)";
+            return "Не удалось опубликовать: " + m;
+        } catch (Exception e) {
+            return "Не удалось опубликовать: " + e.getClass().getSimpleName();
         }
     }
 

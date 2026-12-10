@@ -579,10 +579,115 @@ class DayView {
             }
         }
 
+        if (has) addExtras(a, card, date, eff, onAcc, dev);
+
         if (dev) card.setOnClickListener(v -> a.editLesson(a.sel, num));
         // нижний отступ — у карточки внутри строки, чтобы колонка с линией таймлайна его покрывала
         row.addView(card, Ui.margins(a, new LinearLayout.LayoutParams(0, -2, 1), 0, 0, 0, 8));
         a.list.addView(row, Ui.lp(-1, -2));
+    }
+
+    // ==================== доп. материал и контрольные по предмету ====================
+    static void addExtras(final MainActivity a, LinearLayout card, Calendar date, final String subj, boolean onAcc, final boolean dev) {
+        final int fg = onAcc ? 0xFFFFFFFF : Ui.ACCENT_TEXT;
+        final boolean author = dev && Sync.isAuthor(a);
+        for (final Extras.Item t : Extras.tests(a, subj, Schedule.dkey(date))) {
+            TextView tv = Ui.text(a, "⚠️ Контрольная " + fullDate(Deadline.cal(t.date)) + (t.title.isEmpty() ? "" : ": " + t.title), 13, onAcc ? 0xFFFFFFFF : WARN, true);
+            tv.setPadding(0, Ui.dp(a, 6), 0, Ui.dp(a, 2));
+            if (author) tv.setOnLongClickListener(v -> {
+                new android.app.AlertDialog.Builder(a, Ui.dialogTheme()).setTitle("Удалить контрольную?").setMessage(t.title)
+                        .setPositiveButton("Удалить", (d, w) -> { Extras.remove(a, t.id); publishExtras(a); a.render(); })
+                        .setNegativeButton("Отмена", null).show();
+                return true;
+            });
+            card.addView(tv);
+        }
+        int n = Extras.materials(a, subj).size();
+        if (n > 0) {
+            TextView b = Ui.text(a, "📚 Доп. материал (" + n + ")", 13, fg, true);
+            b.setPadding(0, Ui.dp(a, 8), Ui.dp(a, 12), Ui.dp(a, 4));
+            b.setOnClickListener(v -> a.startActivity(new android.content.Intent(a, ExtrasActivity.class).putExtra("subject", subj)));
+            card.addView(b);
+        }
+        if (author) {
+            LinearLayout r = new LinearLayout(a);
+            TextView m = Ui.text(a, "＋ Материал", 12, fg, true), k = Ui.text(a, "＋ Контрольная", 12, fg, true);
+            m.setPadding(0, Ui.dp(a, 6), Ui.dp(a, 16), Ui.dp(a, 4));
+            k.setPadding(0, Ui.dp(a, 6), Ui.dp(a, 12), Ui.dp(a, 4));
+            m.setOnClickListener(v -> materialDialog(a, subj));
+            k.setOnClickListener(v -> testDialog(a, subj, Schedule.dkey(date)));
+            r.addView(m);
+            r.addView(k);
+            card.addView(r);
+        }
+    }
+
+    static void publishExtras(final MainActivity a) {
+        a.runNet("Публикую…", () -> Sync.publishExtras(a.getApplicationContext()));
+    }
+
+    static void materialDialog(final MainActivity a, final String subject) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(a, 20), Ui.dp(a, 8), Ui.dp(a, 20), 0);
+        final android.widget.EditText title = new android.widget.EditText(a), text = new android.widget.EditText(a);
+        title.setHint("Название, например: Краткий пересказ главы 5");
+        title.setSingleLine(true);
+        title.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        text.setHint("Вставьте текст (до " + Extras.MAX_TEXT + " символов)");
+        text.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(Extras.MAX_TEXT)});
+        text.setMinLines(6);
+        text.setGravity(Gravity.TOP);
+        text.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        box.addView(title);
+        box.addView(text);
+        android.widget.ScrollView sv = new android.widget.ScrollView(a);
+        sv.addView(box);
+        new android.app.AlertDialog.Builder(a, Ui.dialogTheme()).setTitle("Доп. материал: " + subject)
+                .setMessage("Увидят все. Исчезнет через " + Extras.EXP_DAYS + " дней в " + Extras.EXP_HOUR + ":00.")
+                .setView(sv)
+                .setPositiveButton("Опубликовать", (d, w) -> {
+                    String x = text.getText().toString().trim();
+                    if (x.isEmpty()) return;
+                    Extras.addMaterial(a, subject, title.getText().toString(), x);
+                    a.render();
+                    publishExtras(a);
+                })
+                .setNegativeButton("Отмена", null).show();
+    }
+
+    static void testDialog(final MainActivity a, final String subject, final int lessonKey) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(a, 20), Ui.dp(a, 8), Ui.dp(a, 20), 0);
+        final android.widget.EditText topic = new android.widget.EditText(a);
+        topic.setHint("Тема (можно пусто)");
+        topic.setSingleLine(true);
+        topic.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        final int[] dk = {Math.max(lessonKey, Schedule.dkey(Calendar.getInstance()))};
+        final TextView dateBtn = Ui.text(a, "Дата: " + fullDate(Deadline.cal(dk[0])) + " (нажмите, чтобы изменить)", 14, Ui.ACCENT_TEXT, true);
+        dateBtn.setPadding(0, Ui.dp(a, 14), 0, Ui.dp(a, 6));
+        dateBtn.setOnClickListener(v -> {
+            Calendar c = Deadline.cal(dk[0]);
+            android.app.DatePickerDialog dp = new android.app.DatePickerDialog(a, Ui.dialogTheme(), (pk, y, m, dd) -> {
+                dk[0] = y * 10000 + (m + 1) * 100 + dd;
+                dateBtn.setText("Дата: " + fullDate(Deadline.cal(dk[0])) + " (нажмите, чтобы изменить)");
+            }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH));
+            dp.getDatePicker().setMinDate(Deadline.cal(Schedule.dkey(Calendar.getInstance())).getTimeInMillis());   // прошлые даты нельзя: запись сразу бы исчезла
+            dp.show();
+        });
+        box.addView(topic);
+        box.addView(dateBtn);
+        new android.app.AlertDialog.Builder(a, Ui.dialogTheme()).setTitle("Контрольная: " + subject)
+                .setMessage("Увидят все под этим предметом. Исчезнет на следующий день после даты в " + Extras.EXP_HOUR + ":00.")
+                .setView(box)
+                .setPositiveButton("Опубликовать", (d, w) -> {
+                    Extras.addTest(a, subject, topic.getText().toString(), dk[0]);
+                    a.render();
+                    publishExtras(a);
+                })
+                .setNegativeButton("Отмена", null).show();
     }
 
     // ==================== живой прогресс ====================

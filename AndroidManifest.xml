@@ -15,6 +15,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".TimesActivity" android:exported="false"/>
+        <activity android:name=".ExtrasActivity" android:exported="false"/>
         <activity android:name=".HomeworkLoginActivity" android:exported="false"/>
         <activity android:name=".KeyQrActivity" android:exported="false"/>
         <activity android:name=".KeyImportActivity" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:noHistory="true">

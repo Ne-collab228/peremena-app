@@ -1,0 +1,179 @@
+package com.schedulewidget;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.List;
+
+/**
+ * Доп. материалы и контрольные, привязанные к предмету. Автор добавляет их на своём телефоне и они сразу
+ * уходят в sync/extras.json; остальные телефоны скачивают файл при входе в приложение.
+ * У каждой записи есть время удаления: после него она нигде не показывается.
+ */
+class Extras {
+    /** Материал хранится столько дней после создания и пропадает в EXP_HOUR:00 (создан в четверг → следующая пятница в 20:00). */
+    static final int EXP_DAYS = 8;
+    static final int EXP_HOUR = 20;
+    static final String KIND_MATERIAL = "m", KIND_TEST = "t";
+
+    static class Item {
+        final String id, kind, subject, title, text;
+        final int date;      // yyyymmdd контрольной (для материала 0)
+        final long exp;      // когда запись исчезает, мс
+        Item(String id, String kind, String subject, String title, String text, int date, long exp) {
+            this.id = id; this.kind = kind; this.subject = subject; this.title = title; this.text = text; this.date = date; this.exp = exp;
+        }
+        boolean isTest() { return KIND_TEST.equals(kind); }
+    }
+
+    static SharedPreferences mineSp(Context c) { return c.getSharedPreferences("extras_mine", Context.MODE_PRIVATE); }
+    static SharedPreferences sharedSp(Context c) { return c.getSharedPreferences("extras_shared", Context.MODE_PRIVATE); }
+
+    // ---------- чтение ----------
+    static List<Item> read(String json) {
+        List<Item> r = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(json);
+            for (int i = 0; i < a.length(); i++) {
+                try {
+                    JSONObject o = a.getJSONObject(i);
+                    r.add(new Item(o.optString("id"), o.optString("k", KIND_MATERIAL), o.optString("s"), o.optString("h"),
+                            o.optString("x"), o.optInt("d", 0), o.optLong("e", 0)));
+                } catch (Exception ignored) { }   // битая запись не должна ронять остальные
+            }
+        } catch (Exception ignored) { }
+        return r;
+    }
+
+    static JSONArray toJson(List<Item> l) {
+        JSONArray a = new JSONArray();
+        try {
+            for (Item it : l)
+                a.put(new JSONObject().put("id", it.id).put("k", it.kind).put("s", it.subject).put("h", it.title)
+                        .put("x", it.text).put("d", it.date).put("e", it.exp));
+        } catch (Exception ignored) { }
+        return a;
+    }
+
+    static final int MAX_TEXT = 30000;   // символов в одном материале
+
+    private static String cacheRaw;
+    private static List<Item> cacheList;
+
+    /** Разбор с кэшем: render() вызывает active() на каждой карточке урока. */
+    private static synchronized List<Item> readCached(String raw) {
+        if (raw.equals(cacheRaw) && cacheList != null) return cacheList;
+        cacheList = read(raw);
+        cacheRaw = raw;
+        return cacheList;
+    }
+
+    static List<Item> mine(Context c) { return new ArrayList<>(readCached(mineSp(c).getString("items", "[]"))); }
+
+    /** Все записи, которые видны сейчас (не истёк срок). У автора — свои, у остальных — скачанные. */
+    static List<Item> active(Context c) {
+        List<Item> src = Sync.isAuthor(c) ? mine(c) : readCached(sharedSp(c).getString("items", "[]"));
+        long now = System.currentTimeMillis();
+        List<Item> r = new ArrayList<>();
+        for (Item it : src) if (it.exp > now) r.add(it);
+        return r;
+    }
+
+    static List<Item> materials(Context c, String subject) {
+        List<Item> r = new ArrayList<>();
+        for (Item it : active(c)) if (!it.isTest() && Homework.sameSubject(it.subject, subject)) r.add(it);
+        return r;
+    }
+
+    /** Контрольные по предмету, которые ещё впереди (или сегодня) относительно показываемой даты. */
+    static List<Item> tests(Context c, String subject, int dateKey) {
+        List<Item> r = new ArrayList<>();
+        int today = Schedule.dkey(Calendar.getInstance());
+        for (Item it : active(c)) if (it.isTest() && (it.date >= dateKey || dateKey == today) && Homework.sameSubject(it.subject, subject)) r.add(it);
+        java.util.Collections.sort(r, (x, y) -> Integer.compare(x.date, y.date));
+        return r;
+    }
+
+    static Item byId(Context c, String id) {
+        for (Item it : active(c)) if (it.id.equals(id)) return it;
+        return null;
+    }
+
+    // ---------- сроки ----------
+    /** Время удаления материала, созданного в момент now: через EXP_DAYS дней в EXP_HOUR:00. */
+    static long expForMaterial(long now) {
+        Calendar x = Calendar.getInstance();
+        x.setTimeInMillis(now);
+        x.add(Calendar.DAY_OF_YEAR, EXP_DAYS);
+        x.set(Calendar.HOUR_OF_DAY, EXP_HOUR); x.set(Calendar.MINUTE, 0); x.set(Calendar.SECOND, 0); x.set(Calendar.MILLISECOND, 0);
+        return x.getTimeInMillis();
+    }
+
+    /** Контрольная исчезает на следующий день после даты в EXP_HOUR:00. */
+    static long expForTest(int dateKey) {
+        Calendar x = Deadline.cal(dateKey);
+        x.add(Calendar.DAY_OF_YEAR, 1);
+        x.set(Calendar.HOUR_OF_DAY, EXP_HOUR);
+        return x.getTimeInMillis();
+    }
+
+    // ---------- запись (только автор) ----------
+    private static synchronized void save(Context c, List<Item> l) {
+        mineSp(c).edit().putString("items", toJson(l).toString()).putBoolean("dirty", true).apply();
+    }
+
+    static boolean dirty(Context c) { return mineSp(c).getBoolean("dirty", false); }
+    static void setDirty(Context c, boolean v) { mineSp(c).edit().putBoolean("dirty", v).apply(); }
+    static boolean seeded(Context c) { return mineSp(c).getBoolean("seeded", false); }
+    static void setSeeded(Context c) { mineSp(c).edit().putBoolean("seeded", true).apply(); }
+    /** Первый запуск у автора: взять то, что уже лежит на GitHub, чтобы не затереть чужое при публикации. */
+    static synchronized void seed(Context c, JSONArray remote) {
+        if (mineSp(c).contains("items") && !mine(c).isEmpty()) { setSeeded(c); return; }
+        mineSp(c).edit().putString("items", remote == null ? "[]" : remote.toString()).putBoolean("seeded", true).apply();
+    }
+
+    static synchronized void addMaterial(Context c, String subject, String title, String text) {
+        long now = System.currentTimeMillis();
+        List<Item> l = pruned(c);
+        String tx = text.trim();
+        if (tx.length() > MAX_TEXT) tx = tx.substring(0, MAX_TEXT);
+        l.add(new Item("e" + now, KIND_MATERIAL, subject, title.trim(), tx, 0, expForMaterial(now)));
+        save(c, l);
+    }
+
+    static synchronized void addTest(Context c, String subject, String topic, int dateKey) {
+        long now = System.currentTimeMillis();
+        List<Item> l = pruned(c);
+        l.add(new Item("e" + now, KIND_TEST, subject, topic.trim(), "", dateKey, expForTest(dateKey)));
+        save(c, l);
+    }
+
+    static synchronized void remove(Context c, String id) {
+        List<Item> l = new ArrayList<>();
+        for (Item it : mine(c)) if (!it.id.equals(id)) l.add(it);
+        save(c, l);
+    }
+
+    private static List<Item> pruned(Context c) {
+        long now = System.currentTimeMillis();
+        List<Item> l = new ArrayList<>();
+        for (Item it : mine(c)) if (it.exp > now) l.add(it);
+        return l;
+    }
+
+    // ---------- получено с GitHub ----------
+    static boolean hasShared(Context c) { return sharedSp(c).contains("items"); }
+
+    /** Сохранить скачанный файл. true, если содержимое изменилось. */
+    static boolean saveShared(Context c, long v, JSONArray items) {
+        String x = items == null ? "[]" : items.toString();
+        boolean same = x.equals(sharedSp(c).getString("items", null));
+        sharedSp(c).edit().putString("items", x).putLong("v", v).apply();
+        return !same;
+    }
+}
