@@ -21,6 +21,13 @@ class Extras {
     static final int EXP_HOUR = 20;
     static final String KIND_MATERIAL = "m", KIND_TEST = "t";
 
+    /** Текст материала делится строкой [ОТВЕТЫ]: часть после неё в читалке прячется за кнопкой. Возвращает {условие, ответы или ""}. */
+    static String[] splitAnswers(String t) {
+        int i = t.indexOf("[ОТВЕТЫ]");
+        if (i < 0) return new String[]{t, ""};
+        return new String[]{t.substring(0, i).trim(), t.substring(i + 8).trim()};
+    }
+
     static class Item {
         final String id, kind, subject, title, text;
         final int date;      // yyyymmdd контрольной (для материала 0)

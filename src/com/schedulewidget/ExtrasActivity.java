@@ -87,7 +87,7 @@ public class ExtrasActivity extends Activity {
             card.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
             Glass.apply(card, 20);
             card.addView(Ui.text(this, it.title.isEmpty() ? "Без названия" : it.title, 17, Ui.TEXT, true));
-            String prev = it.text.replace('\n', ' ');
+            String prev = Extras.splitAnswers(it.text)[0].replace('\n', ' ');
             if (prev.length() > 110) prev = prev.substring(0, 110) + "…";
             if (!prev.isEmpty()) card.addView(Ui.text(this, prev, 13, Ui.MUTED, false), Ui.margins(this, Ui.lp(-2, -2), 0, 4, 0, 0));
             card.addView(Ui.text(this, "Доступно до " + until(it.exp), 11, Ui.ACCENT_TEXT, true), Ui.margins(this, Ui.lp(-2, -2), 0, 6, 0, 0));
@@ -117,10 +117,12 @@ public class ExtrasActivity extends Activity {
         tools.setGravity(Gravity.CENTER_VERTICAL);
         tools.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 6));
         tools.addView(Ui.text(this, subject + " · до " + until(it.exp), 12, Ui.MUTED, false), new LinearLayout.LayoutParams(0, -2, 1));
-        final TextView txt = Ui.text(this, it.text, readSize, Ui.TEXT, false);
+        final String[] parts = Extras.splitAnswers(it.text);
+        final TextView txt = Ui.text(this, parts[0], readSize, Ui.TEXT, false);
+        final TextView ans = Ui.text(this, parts[1], readSize, Ui.TEXT, false);
         TextView minus = Ui.pill(this, "A−", 0, Ui.ACCENT_TEXT), plus = Ui.pill(this, "A+", 0, Ui.ACCENT_TEXT);
-        minus.setOnClickListener(v -> { readSize = Math.max(12, readSize - 2); txt.setTextSize(readSize * Ui.SCALE); });
-        plus.setOnClickListener(v -> { readSize = Math.min(34, readSize + 2); txt.setTextSize(readSize * Ui.SCALE); });
+        minus.setOnClickListener(v -> { readSize = Math.max(12, readSize - 2); txt.setTextSize(readSize * Ui.SCALE); ans.setTextSize(readSize * Ui.SCALE); });
+        plus.setOnClickListener(v -> { readSize = Math.min(34, readSize + 2); txt.setTextSize(readSize * Ui.SCALE); ans.setTextSize(readSize * Ui.SCALE); });
         tools.addView(minus, Ui.margins(this, Ui.lp(-2, -2), 0, 0, 6, 0));
         tools.addView(plus);
         root.addView(tools);
@@ -131,6 +133,15 @@ public class ExtrasActivity extends Activity {
         txt.setLineSpacing(0, 1.25f);
         txt.setTextIsSelectable(true);
         body.addView(txt);
+        if (!parts[1].isEmpty()) {   // ответы прячем: сначала решаешь сам
+            ans.setLineSpacing(0, 1.25f);
+            ans.setTextIsSelectable(true);
+            ans.setVisibility(View.GONE);
+            final TextView show = Ui.pill(this, "👁 Показать ответы", Ui.ACCENT, 0xFFFFFFFF);
+            show.setOnClickListener(v -> { show.setVisibility(View.GONE); ans.setVisibility(View.VISIBLE); });
+            body.addView(show, Ui.margins(this, Ui.lp(-1, -2), 0, 24, 0, 0));
+            body.addView(ans, Ui.margins(this, Ui.lp(-1, -2), 0, 16, 0, 0));
+        }
         sv.addView(body);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
     }
