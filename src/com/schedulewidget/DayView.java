@@ -151,10 +151,10 @@ class DayView {
         cancel(a);
         pruneDone(a);
         a.buildChips();
-        final Calendar date = Schedule.nextDate(a.sel);
+        final Calendar date = Schedule.nextDate(a.sel, a.week);
         final int[][] t = Schedule.timesFor(a, date);
         Calendar nowC = Calendar.getInstance();
-        boolean isToday = Schedule.dowOf(nowC) == a.sel;
+        boolean isToday = a.week == 0 && Schedule.dowOf(nowC) == a.sel;
         int minNow = Schedule.minOf(nowC);
         final boolean dev = DevMode.on(a);
         LinearLayout list = a.list;
@@ -272,7 +272,7 @@ class DayView {
             list.addView(add, Ui.margins(a, Ui.lp(-1, -2), 0, 6, 0, 0));
         }
 
-        String ak = a.sel + "|" + Homework.dateStr(date);
+        String ak = a.week + "" + a.sel + "|" + Homework.dateStr(date);
         if (!ak.equals(animKey)) { animKey = ak; appear(list, lunchViews); }
     }
 

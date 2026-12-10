@@ -83,6 +83,15 @@ public class Schedule {
         return c;
     }
 
+    /** Дата дня dow (пн = 0) в календарной неделе: week 0 — текущая, 1 — следующая. В воскресенье «текущая» — уже предстоящая. */
+    public static Calendar nextDate(int dow, int week) {
+        Calendar c = Calendar.getInstance();
+        int t = dowOf(c);
+        int toMonday = t == 6 ? 1 : -t;   // воскресенье: понедельник уже завтра
+        c.add(Calendar.DAY_OF_YEAR, toMonday + 7 * week + dow);
+        return c;
+    }
+
     public static long atMinute(Calendar base, int dayOffset, int minute) {
         Calendar x = (Calendar) base.clone();
         x.add(Calendar.DAY_OF_YEAR, dayOffset);

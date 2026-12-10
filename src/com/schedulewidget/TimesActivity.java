@@ -35,6 +35,7 @@ public class TimesActivity extends Activity {
         super.onCreate(b);
         dev = DevMode.on(this);        // без режима разработчика экран только для просмотра
         sel = getIntent().getIntExtra("dow", Schedule.dowOf(Calendar.getInstance()));
+        week = getIntent().getIntExtra("week", 0);
         if (sel > 5) sel = 0;
 
         FrameLayout frame = new FrameLayout(this);
@@ -135,7 +136,8 @@ public class TimesActivity extends Activity {
     @Override protected void onPause() { if (bg != null) bg.setActive(false); super.onPause(); }
 
     boolean once() { return onceRb.isChecked(); }
-    Calendar date() { return Schedule.nextDate(sel); }
+    int week;
+    Calendar date() { return Schedule.nextDate(sel, week); }
 
     /** Звонки, которые сейчас редактируются: на дату или основные. */
     int[][] current() { return once() ? Schedule.timesFor(this, date()) : Schedule.times(this); }
@@ -186,7 +188,7 @@ public class TimesActivity extends Activity {
         for (int d = 0; d < 6; d++) {
             final int day = d;
             boolean on = d == sel;
-            Calendar dd = Schedule.nextDate(d);
+            Calendar dd = Schedule.nextDate(d, week);
             boolean mod = Schedule.hasTimesOverride(this, dd);
             LinearLayout chip = new LinearLayout(this);
             chip.setOrientation(LinearLayout.VERTICAL);

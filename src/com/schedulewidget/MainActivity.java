@@ -40,6 +40,8 @@ import java.util.Set;
 public class MainActivity extends Activity {
     int tab;                       // 0 — расписание, 1 — настройки
     int sel;                       // выбранный день 0..5 (пн..сб)
+    int week;                      // 0 — эта неделя, 1 — следующая
+    LinearLayout weekRow;
     LinearLayout head, chips, list;
     TextView tabSched, tabSet;
     TextView hLabel, hMain, hSub, hTimer, hCap;
@@ -59,6 +61,7 @@ public class MainActivity extends Activity {
         super.onSaveInstanceState(out);
         out.putInt("tab", tab);
         out.putInt("sel", sel);
+        out.putInt("week", week);
     }
 
     @Override protected void onCreate(Bundle b) {
@@ -68,7 +71,7 @@ public class MainActivity extends Activity {
         sel = Math.min(5, Schedule.dowOf(Calendar.getInstance()));
         if (AppStyle.startDay(this) > 0) sel = AppStyle.startDay(this) - 1;
         tab = AppStyle.startTab(this);
-        if (b != null) { tab = b.getInt("tab", tab); sel = b.getInt("sel", sel); }   // пересоздание (смена стиля) — остаёмся на месте
+        if (b != null) { tab = b.getInt("tab", tab); sel = b.getInt("sel", sel); week = b.getInt("week", 0); }   // пересоздание (смена стиля) — остаёмся на месте
 
         // прозрачные системные панели: контент идёт под ними, иконки светлые/тёмные по теме
         getWindow().setStatusBarColor(0);
@@ -156,11 +159,15 @@ public class MainActivity extends Activity {
         heroGlass.addView(head, new FrameLayout.LayoutParams(-1, -2));
         page.addView(heroGlass, Ui.margins(this, Ui.lp(-1, -2), 16, 0, 16, 0));
 
+        // ----- переключатель недели -----
+        weekRow = new LinearLayout(this);
+        page.addView(weekRow, Ui.margins(this, Ui.lp(-1, -2), 16, 12, 16, 0));
+
         // ----- полоска дней (стеклянная капсула) -----
         chips = new LinearLayout(this);
         chips.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
         chips.setBackground(Glass.panel(this, 24));
-        page.addView(chips, Ui.margins(this, Ui.lp(-1, -2), 16, 14, 16, 2));
+        page.addView(chips, Ui.margins(this, Ui.lp(-1, -2), 16, 8, 16, 2));
 
         // ----- содержимое -----
         list = new LinearLayout(this);
@@ -375,7 +382,7 @@ public class MainActivity extends Activity {
                     }
                 }
                 if (dragging) {
-                    boolean edge = (dx > 0 && sel == 0) || (dx < 0 && sel == 5);
+                    boolean edge = (dx > 0 && sel == 0 && week == 0) || (dx < 0 && sel == 5 && week == 1);
                     dragDx = edge ? dx * 0.25f : dx;   // на краю недели — сопротивление
                     float f = Math.min(1f, Math.abs(dragDx) / (list.getWidth() * 0.9f));
                     list.setTranslationX(dragDx);
@@ -411,14 +418,17 @@ public class MainActivity extends Activity {
         int dir = 0;
         if (dragDx < -w * 0.25f || vx < -1100) dir = 1;
         else if (dragDx > w * 0.25f || vx > 1100) dir = -1;
-        final int n = sel + dir;
+        int nn = sel + dir, nw = week;
+        if (nn > 5 && week == 0) { nn = 0; nw = 1; }          // с субботы — на следующую неделю
+        else if (nn < 0 && week == 1) { nn = 5; nw = 0; }     // с понедельника следующей — назад
+        final int n = nn, nweek = nw;
         if (dir == 0 || n < 0 || n > 5) {
             list.animate().translationX(0f).alpha(1f).setDuration(420).setInterpolator(Glass.spring(0.7f)).start();
             return;
         }
         final int d = dir;
         list.animate().translationX(-d * w * 0.6f).alpha(0f).setDuration(130).withEndAction(() -> {
-            sel = n;
+            sel = n; week = nweek;
             render();
             list.setTranslationX(d * w * 0.5f);
             list.setAlpha(0f);
@@ -529,17 +539,18 @@ public class MainActivity extends Activity {
         tabSet.setTextColor(tab == 1 ? 0xFFFFFFFF : Ui.MUTED);
         if (tabInd.getTag() == null || (Integer) tabInd.getTag() != tab) { tabInd.setTag(tab); tabInd.animate().translationX(tab * tabW).setDuration(520).setInterpolator(Glass.spring(0.66f)).start(); }   // индикатор «перетекает» к вкладке
         chips.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
+        weekRow.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
         list.removeAllViews();
         pvBox = null;
         pvView = null;
         pvSig = "";
         if (tab == 0) renderDay(); else renderSettings();
         updateHeader();
-        String key = tab + "|" + (tab == 0 ? sel : 0);   // анимируем только смену вкладки или дня, не фоновые обновления
+        String key = tab + "|" + (tab == 0 ? sel + week * 10 : 0);   // анимируем только смену вкладки или дня, не фоновые обновления
         if (!key.equals(animKey)) {
-            int dir = tab != lastTab ? (tab > lastTab ? 1 : -1) : (sel >= lastSel ? 1 : -1);
+            int dir = tab != lastTab ? (tab > lastTab ? 1 : -1) : (sel + week * 10 >= lastSel ? 1 : -1);
             boolean first = animKey == null;
-            animKey = key; lastTab = tab; lastSel = sel;
+            animKey = key; lastTab = tab; lastSel = sel + week * 10;
             if (tab != 0) Anim.stagger(list);   // экран дня анимирует себя сам (DayView)
             else if (!first) Anim.slideIn(chips, dir);
         }
@@ -550,8 +561,25 @@ public class MainActivity extends Activity {
     // ==================== ВКЛАДКА «РАСПИСАНИЕ» ====================
     boolean chipPop;
 
+    void buildWeekRow() {
+        weekRow.removeAllViews();
+        String[] names = {"Эта неделя", "Следующая неделя"};
+        for (int w = 0; w < 2; w++) {
+            final int ww = w;
+            boolean on = w == week;
+            TextView t = Ui.text(this, names[w], 13, on ? 0xFFFFFFFF : Ui.TEXT, true);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+            if (on) t.setBackground(Glass.panel(this, 18, Ui.ACCENT, 0.9f)); else Glass.apply(t, 18);
+            t.setOnClickListener(v -> { if (week != ww) { week = ww; chipPop = true; render(); chipPop = false; } });
+            Anim.press(t);
+            weekRow.addView(t, Ui.margins(this, new LinearLayout.LayoutParams(0, -2, 1), 3, 0, 3, 0));
+        }
+    }
+
     void buildChips() {
         int todayDow = Schedule.dowOf(Calendar.getInstance());
+        buildWeekRow();
         chips.removeAllViews();
         for (int d = 0; d < 6; d++) {
             final int day = d;
@@ -562,8 +590,8 @@ public class MainActivity extends Activity {
             chip.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
             if (on) chip.setBackground(Glass.panel(this, 18, Ui.ACCENT, 0.9f));
             TextView a = Ui.text(this, Schedule.DAY_SHORT[d], 13, on ? 0xFFFFFFFF : Ui.TEXT, true);
-            TextView n = Ui.text(this, "" + Schedule.nextDate(d).get(Calendar.DAY_OF_MONTH), 11,
-                    on ? 0xCCFFFFFF : (d == todayDow ? Ui.ACCENT_TEXT : Ui.MUTED), d == todayDow);
+            TextView n = Ui.text(this, "" + Schedule.nextDate(d, week).get(Calendar.DAY_OF_MONTH), 11,
+                    on ? 0xCCFFFFFF : (d == todayDow && week == 0 ? Ui.ACCENT_TEXT : Ui.MUTED), d == todayDow && week == 0);
             a.setGravity(Gravity.CENTER);
             n.setGravity(Gravity.CENTER);
             chip.addView(a);
@@ -668,7 +696,7 @@ public class MainActivity extends Activity {
         addSection("Расписание");
         LinearLayout card = card();
         TextView bells = Ui.pill(this, "🔔 Звонки", Ui.CARD_RUN, Ui.ACCENT_TEXT);
-        bells.setOnClickListener(v -> startActivity(new Intent(this, TimesActivity.class).putExtra("dow", sel)));
+        bells.setOnClickListener(v -> startActivity(new Intent(this, TimesActivity.class).putExtra("dow", sel).putExtra("week", week)));
         card.addView(bells, Ui.lp(-1, -2));
         list.addView(card);
     }
@@ -1099,7 +1127,7 @@ public class MainActivity extends Activity {
         addSection("Расписание");
         LinearLayout card = card();
         TextView bells = Ui.pill(this, "🔔 Звонки: длительность всех уроков", Ui.CARD_RUN, Ui.ACCENT_TEXT);
-        bells.setOnClickListener(v -> startActivity(new Intent(this, TimesActivity.class).putExtra("dow", sel)));
+        bells.setOnClickListener(v -> startActivity(new Intent(this, TimesActivity.class).putExtra("dow", sel).putExtra("week", week)));
         card.addView(bells, Ui.lp(-1, -2));
         TextView vac = Ui.pill(this, "🏖 Выходные и каникулы", Ui.CARD_RUN, Ui.ACCENT_TEXT);
         vac.setOnClickListener(v -> vacationList());
@@ -1111,7 +1139,7 @@ public class MainActivity extends Activity {
 
     // ---------- особый день: сокращённый / выходной / каникулы ----------
     void specialDay() {
-        final Calendar date = Schedule.nextDate(sel);
+        final Calendar date = Schedule.nextDate(sel, week);
         final String dl = Schedule.dateLabel(date);
         String[] items = {"Сокращённый день (" + dl + ")", "Выходной или каникулы (период)…",
                 "Мои выходные и каникулы…", "Сбросить все замены на " + dl};
@@ -1231,7 +1259,7 @@ public class MainActivity extends Activity {
 
     // ---------- редактирование урока: название, кабинет, ВРЕМЯ ----------
     void editLesson(final int dow, final int slotIn) {
-        final Calendar date = Schedule.nextDate(dow);
+        final Calendar date = Schedule.nextDate(dow, week);
         final int[][] tt = Schedule.timesFor(this, date);
         int slot = slotIn;
         if (slot < 0) {                      // новый урок — берём свободную ячейку
