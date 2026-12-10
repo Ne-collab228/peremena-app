@@ -62,6 +62,7 @@ class Extras {
         final String id, kind, subject, title, text;
         final int date;      // yyyymmdd контрольной (для материала 0)
         final long exp;      // когда запись исчезает, мс
+        boolean practice;    // «проверка знаний»: тест без настоящей контрольной (без плашки «Контрольная» и без напоминаний)
         Item(String id, String kind, String subject, String title, String text, int date, long exp) {
             this.id = id; this.kind = kind; this.subject = subject; this.title = title; this.text = text; this.date = date; this.exp = exp;
         }
@@ -79,8 +80,10 @@ class Extras {
             for (int i = 0; i < a.length(); i++) {
                 try {
                     JSONObject o = a.getJSONObject(i);
-                    r.add(new Item(o.optString("id"), o.optString("k", KIND_MATERIAL), o.optString("s"), o.optString("h"),
-                            o.optString("x"), o.optInt("d", 0), o.optLong("e", 0)));
+                    Item it = new Item(o.optString("id"), o.optString("k", KIND_MATERIAL), o.optString("s"), o.optString("h"),
+                            o.optString("x"), o.optInt("d", 0), o.optLong("e", 0));
+                    it.practice = o.optInt("p", 0) == 1;
+                    r.add(it);
                 } catch (Exception ignored) { }   // битая запись не должна ронять остальные
             }
         } catch (Exception ignored) { }
@@ -91,8 +94,12 @@ class Extras {
         JSONArray a = new JSONArray();
         try {
             for (Item it : l)
-                a.put(new JSONObject().put("id", it.id).put("k", it.kind).put("s", it.subject).put("h", it.title)
-                        .put("x", it.text).put("d", it.date).put("e", it.exp));
+            {
+                JSONObject o = new JSONObject().put("id", it.id).put("k", it.kind).put("s", it.subject).put("h", it.title)
+                        .put("x", it.text).put("d", it.date).put("e", it.exp);
+                if (it.practice) o.put("p", 1);
+                a.put(o);
+            }
         } catch (Exception ignored) { }
         return a;
     }

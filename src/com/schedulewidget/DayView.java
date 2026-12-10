@@ -592,22 +592,24 @@ class DayView {
         final int fg = onAcc ? 0xFFFFFFFF : Ui.ACCENT_TEXT;
         final boolean author = dev && Sync.isAuthor(a);
         for (final Extras.Item t : Extras.tests(a, subj, Schedule.dkey(date))) {
-            TextView tv = Ui.text(a, "⚠️ Контрольная " + fullDate(Deadline.cal(t.date)) + (t.title.isEmpty() ? "" : ": " + t.title), 13, onAcc ? 0xFFFFFFFF : WARN, true);
-            tv.setPadding(0, Ui.dp(a, 6), 0, Ui.dp(a, 2));
-            if (author) tv.setOnLongClickListener(v -> {
-                new android.app.AlertDialog.Builder(a, Ui.dialogTheme()).setTitle("Удалить контрольную?").setMessage(t.title)
-                        .setPositiveButton("Удалить", (d, w) -> { Extras.remove(a, t.id); publishExtras(a); a.render(); })
-                        .setNegativeButton("Отмена", null).show();
-                return true;
-            });
-            card.addView(tv);
+            if (!t.practice) {   // настоящая контрольная: плашка с датой
+                TextView tv = Ui.text(a, "⚠️ Контрольная " + fullDate(Deadline.cal(t.date)) + (t.title.isEmpty() ? "" : ": " + t.title), 13, onAcc ? 0xFFFFFFFF : WARN, true);
+                tv.setPadding(0, Ui.dp(a, 6), 0, Ui.dp(a, 2));
+                if (author) tv.setOnLongClickListener(v -> deleteTestDialog(a, t));
+                card.addView(tv);
+            }
             int[] pg = QuizActivity.progress(a, t);
             if (pg[1] > 0) {
-                String label = pg[0] == pg[1] ? "✅ Тест пройден: " + pg[2] + " из " + pg[1]
+                String label;
+                if (t.practice) label = pg[0] == pg[1] ? "✅ Проверка знаний пройдена: " + pg[2] + " из " + pg[1]
+                        : pg[0] > 0 ? "▶ Продолжить проверку знаний (" + pg[0] + "/" + pg[1] + ")"
+                        : "🎯 Проверка знаний" + (t.title.isEmpty() ? "" : ": " + t.title) + " · " + pg[1] + " вопр.";
+                else label = pg[0] == pg[1] ? "✅ Тест пройден: " + pg[2] + " из " + pg[1]
                         : pg[0] > 0 ? "▶ Продолжить тест (" + pg[0] + "/" + pg[1] + ")" : "🎯 Подготовиться: тест, вопросов " + pg[1];
                 TextView qb = Ui.text(a, label, 13, fg, true);
-                qb.setPadding(0, Ui.dp(a, 4), Ui.dp(a, 12), Ui.dp(a, 4));
+                qb.setPadding(0, Ui.dp(a, t.practice ? 8 : 4), Ui.dp(a, 12), Ui.dp(a, 4));
                 qb.setOnClickListener(v -> a.startActivity(new android.content.Intent(a, QuizActivity.class).putExtra("id", t.id)));
+                if (author && t.practice) qb.setOnLongClickListener(v -> deleteTestDialog(a, t));
                 card.addView(qb);
             }
         }
@@ -629,6 +631,13 @@ class DayView {
             r.addView(k);
             card.addView(r);
         }
+    }
+
+    static boolean deleteTestDialog(final MainActivity a, final Extras.Item t) {
+        new android.app.AlertDialog.Builder(a, Ui.dialogTheme()).setTitle(t.practice ? "Удалить проверку знаний?" : "Удалить контрольную?").setMessage(t.title)
+                .setPositiveButton("Удалить", (d, w) -> { Extras.remove(a, t.id); publishExtras(a); a.render(); })
+                .setNegativeButton("Отмена", null).show();
+        return true;
     }
 
     static void publishExtras(final MainActivity a) {

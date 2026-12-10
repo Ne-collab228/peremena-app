@@ -132,6 +132,7 @@ public class QuizActivity extends Activity {
 
     /** «Математика · до контрольной 3 дня» (или «сегодня» / «прошла»). */
     String sub() {
+        if (item.practice) return item.subject + " · проверка знаний";
         int today = Schedule.dkey(Calendar.getInstance());
         String when;
         if (item.date == today) when = "контрольная сегодня";

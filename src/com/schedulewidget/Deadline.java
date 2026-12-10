@@ -104,7 +104,7 @@ class Deadline {
         List<Item> r = new ArrayList<>();
         try {
             for (Extras.Item e : Extras.active(c)) {
-                if (!e.isTest() || e.date <= 0) continue;
+                if (!e.isTest() || e.date <= 0 || e.practice) continue;   // проверка знаний — не дедлайн, не напоминаем
                 Item it = new Item("x" + e.id + "_" + e.date, e.date, e.title);
                 it.subject = e.subject; it.extraId = e.id; it.quiz = Extras.hasQuiz(e) && !QuizActivity.done(c, e);   // тест есть и ещё не пройден на этом телефоне
                 r.add(it);
