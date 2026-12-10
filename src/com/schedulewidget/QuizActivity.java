@@ -1,7 +1,12 @@
 package com.schedulewidget;
 
 import android.app.Activity;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 import android.view.Gravity;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -24,6 +29,8 @@ public class QuizActivity extends Activity {
     LinearLayout root;
     LiquidBg bg;
     Extras.Item item;
+    ValueAnimator counter;   // счётчик итога: отменяется при закрытии экрана
+    int lastShown;   // сколько вопросов было на полоске прогресса: от этого значения она плавно едет дальше
 
     @Override protected void onCreate(Bundle b) {
         Ui.init(this);
@@ -43,6 +50,7 @@ public class QuizActivity extends Activity {
     }
 
     @Override protected void onResume() { super.onResume(); if (bg != null) bg.setActive(true); }
+    @Override protected void onDestroy() { if (counter != null) counter.cancel(); super.onDestroy(); }
     @Override protected void onPause() { if (bg != null) bg.setActive(false); super.onPause(); }
 
     // ---------- состояние: хранится на телефоне, тест проходится один раз ----------
@@ -157,9 +165,13 @@ public class QuizActivity extends Activity {
     void showQuestion() {
         header("🎯 " + (item.title.isEmpty() ? "Подготовка" : item.title));
         final Extras.Q q = qs.get(pos);
-        root.addView(Ui.text(this, sub(), 12, Ui.MUTED, false), Ui.margins(this, Ui.lp(-2, -2), 20, 0, 20, 4));
-        root.addView(Ui.text(this, "Вопрос " + (pos + 1) + " из " + qs.size(), 13, Ui.ACCENT_TEXT, true), Ui.margins(this, Ui.lp(-2, -2), 20, 0, 20, 8));
-        ScrollView sv = new ScrollView(this);
+        final TextView subT = Ui.text(this, sub(), 12, Ui.MUTED, false), cntT = Ui.text(this, "Вопрос " + (pos + 1) + " из " + qs.size(), 13, Ui.ACCENT_TEXT, true);
+        root.addView(subT, Ui.margins(this, Ui.lp(-2, -2), 20, 0, 20, 4));
+        root.addView(cntT, Ui.margins(this, Ui.lp(-2, -2), 20, 0, 20, 6));
+        progressBar();
+        Anim.slideIn(subT, 1);
+        Anim.slideIn(cntT, 1);
+        final ScrollView sv = new ScrollView(this);
         final LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 24));
@@ -169,7 +181,16 @@ public class QuizActivity extends Activity {
         final TextView[] cards = new TextView[q.opts.length];
         final TextView next = Ui.pill(this, pos + 1 < qs.size() ? "Дальше →" : "Результат", Ui.ACCENT, 0xFFFFFFFF);
         next.setVisibility(android.view.View.GONE);
-        next.setOnClickListener(v -> { pos++; show(); });
+        next.setOnClickListener(v -> {
+            next.setClickable(false);
+            float dx = -40 * getResources().getDisplayMetrics().density;
+            sv.animate().translationX(dx).alpha(0f).setDuration(140).setInterpolator(new DecelerateInterpolator()).withEndAction(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                pos++;
+                show();
+            }).start();
+        });
+        Anim.press(next);
         for (int i = 0; i < q.opts.length; i++) {
             final int idx = i;
             TextView c = Ui.text(this, q.opts[i], 16, Ui.TEXT, false);
@@ -180,24 +201,64 @@ public class QuizActivity extends Activity {
                 if (chosen[pos] >= 0) return;   // ответ уже дан
                 chosen[pos] = idx;
                 saveAnswers();
-                reveal(cards, q, idx);
-                next.setVisibility(android.view.View.VISIBLE);
+                reveal(cards, q, idx, true);
+                showNext(next);
             });
             body.addView(c, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 10));
         }
-        if (chosen[pos] >= 0) { reveal(cards, q, chosen[pos]); next.setVisibility(android.view.View.VISIBLE); }   // после поворота экрана
         body.addView(next, Ui.margins(this, Ui.lp(-1, -2), 0, 10, 0, 0));
         sv.addView(body);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (chosen[pos] >= 0) { reveal(cards, q, chosen[pos], false); next.setVisibility(View.VISIBLE); next.setAlpha(1f); }   // уже отвечено (после поворота экрана): без анимации
+        else Anim.stagger(body);   // вопрос и варианты по очереди выезжают снизу
     }
 
-    /** Подсветить верный вариант зелёным, а неверный выбранный — красным. */
-    void reveal(TextView[] cards, Extras.Q q, int picked) {
+    /** Кнопка «Дальше» мягко выезжает снизу. */
+    void showNext(TextView next) {
+        next.setVisibility(View.VISIBLE);
+        next.setAlpha(0f);
+        next.setTranslationY(16 * getResources().getDisplayMetrics().density);
+        next.animate().alpha(1f).translationY(0f).setStartDelay(180).setDuration(380).setInterpolator(Glass.spring(0.7f)).start();
+    }
+
+    /** Тонкая полоска прогресса: заполняется пружиной до номера текущего вопроса. */
+    void progressBar() {
+        FrameLayout track = new FrameLayout(this);
+        GradientDrawable tg = new GradientDrawable();
+        tg.setCornerRadius(Ui.dp(this, 3));
+        tg.setColor(Glass.withAlpha(Ui.MUTED, 0.25f));
+        track.setBackground(tg);
+        final View fill = new View(this);
+        GradientDrawable fg = new GradientDrawable();
+        fg.setCornerRadius(Ui.dp(this, 3));
+        fg.setColor(Ui.ACCENT);
+        fill.setBackground(fg);
+        track.addView(fill, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(track, Ui.margins(this, Ui.lp(-1, Ui.dp(this, 5)), 20, 0, 20, 10));
+        final int n = Math.max(1, qs.size());
+        fill.setPivotX(0f);
+        fill.setScaleX(Math.max(0.02f, (float) Math.max(0, lastShown) / n));
+        fill.animate().scaleX(Math.max(0.02f, (float) (pos + 1) / n)).setStartDelay(60).setDuration(520).setInterpolator(Glass.spring(0.7f)).start();
+        lastShown = pos + 1;
+    }
+
+    /** Подсветить верный вариант зелёным, а неверный выбранный — красным; animate — «пружинка» верному и тряска неверному. */
+    void reveal(TextView[] cards, Extras.Q q, int picked, boolean animate) {
+        float d = getResources().getDisplayMetrics().density;
         for (int i = 0; i < cards.length; i++) {
-            if (i == q.correct) { Glass.apply(cards[i], 18, OK, 0.55f); cards[i].setText("✓  " + q.opts[i]); }
-            else if (i == picked) { Glass.apply(cards[i], 18, BAD, 0.55f); cards[i].setText("✗  " + q.opts[i]); }
-            else cards[i].setAlpha(0.55f);
-            cards[i].setClickable(false);
+            final TextView c = cards[i];
+            c.setClickable(false);
+            if (i == q.correct) {
+                Glass.apply(c, 18, OK, 0.55f);
+                c.setText("✓  " + q.opts[i]);
+                if (animate) c.animate().scaleX(1.04f).scaleY(1.04f).setStartDelay(0).setDuration(130).setInterpolator(new DecelerateInterpolator()).withEndAction(() ->
+                        c.animate().scaleX(1f).scaleY(1f).setStartDelay(0).setDuration(420).setInterpolator(Glass.spring(0.5f)).start()).start();
+            } else if (i == picked) {
+                Glass.apply(c, 18, BAD, 0.55f);
+                c.setText("✗  " + q.opts[i]);
+                if (animate) ObjectAnimator.ofFloat(c, "translationX", 0, -12 * d, 10 * d, -6 * d, 4 * d, 0).setDuration(380).start();
+            } else if (animate) c.animate().alpha(0.55f).setStartDelay(0).setDuration(260).setInterpolator(new DecelerateInterpolator()).start();
+            else c.setAlpha(0.55f);
         }
     }
 
@@ -214,7 +275,15 @@ public class QuizActivity extends Activity {
         body.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 32));
         int pct = Math.round(100f * right / qs.size());
         String verdict = pct == 100 ? "Отлично, ошибок нет!" : pct >= 80 ? "Хорошо, осталось повторить немного" : pct >= 50 ? "Неплохо, но есть что повторить" : "Стоит ещё подготовиться";
-        TextView big = Ui.text(this, right + " из " + qs.size(), 34, pct >= 80 ? OK : pct >= 50 ? Ui.ACCENT_TEXT : BAD, true);
+        final TextView big = Ui.text(this, "0 из " + qs.size(), 34, pct >= 80 ? OK : pct >= 50 ? Ui.ACCENT_TEXT : BAD, true);
+        final int total = qs.size();
+        counter = ValueAnimator.ofInt(0, right);
+        final ValueAnimator cnt = counter;
+        cnt.setDuration(Math.max(300, 160 * right)).setInterpolator(new DecelerateInterpolator(1.6f));
+        cnt.setStartDelay(250);
+        cnt.addUpdateListener(an -> big.setText(an.getAnimatedValue() + " из " + total));
+        cnt.start();
+        big.setText("0 из " + total);
         body.addView(big, Ui.margins(this, Ui.lp(-2, -2), 4, 4, 0, 0));
         body.addView(Ui.text(this, verdict + " · " + sub(), 14, Ui.MUTED, false), Ui.margins(this, Ui.lp(-2, -2), 4, 2, 4, 16));
         if (!wrong.isEmpty()) {
@@ -232,5 +301,6 @@ public class QuizActivity extends Activity {
         body.addView(Ui.text(this, "✅ Тест пройден. Второй раз его проходить не нужно: лучше перечитай материалы по ошибкам.", 13, Ui.MUTED, false), Ui.margins(this, Ui.lp(-1, -2), 4, 12, 4, 0));
         sv.addView(body);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+        Anim.stagger(body);
     }
 }
