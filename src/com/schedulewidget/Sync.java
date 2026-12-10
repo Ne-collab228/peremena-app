@@ -149,6 +149,15 @@ public class Sync {
                 try {
                     if (!isAuthor(app)) changed |= pullExtras(app);
                     else if (Extras.dirty(app)) publishExtras(app);   // догнать публикацию, если раньше не было сети
+                    else {   // свои правки уже опубликованы: подтянуть то, что автор добавил с другого устройства (например, с ПК)
+                        try {   // только свежий успешный ответ; офлайн, 304 и 404 ничего не трогают
+                            Object[] r = fetch(EX_RAW + "?t=" + System.currentTimeMillis(), null, null);
+                            if ((Integer) r[0] == 200) {
+                                JSONObject o = new JSONObject(new String((byte[]) r[1], "UTF-8"));
+                                if (o.has("items")) changed |= Extras.adoptRemote(app, o.optLong("v", 0), o.optJSONArray("items"));
+                            }
+                        } catch (Exception ignored) { }
+                    }
                 } catch (Exception ignored) { }
             } catch (Exception ignored) { }
             if (changed) {
@@ -301,6 +310,7 @@ public class Sync {
                 }
             } catch (java.io.FileNotFoundException ignored) { Extras.setSeeded(c); }   // файла ещё нет — создадим
             long now = System.currentTimeMillis();
+            final String snap = Extras.mineSp(c).getString("items", "[]");
             java.util.List<Extras.Item> l = new java.util.ArrayList<>();
             for (Extras.Item it : Extras.mine(c)) if (it.exp > now) l.add(it);
             JSONObject o = new JSONObject().put("v", now).put("items", Extras.toJson(l));
@@ -308,7 +318,7 @@ public class Sync {
             JSONObject put = new JSONObject().put("message", "Доп. материалы обновлены").put("content", content).put("branch", "main");
             if (sha != null) put.put("sha", sha);
             send("PUT", EX_API, tok, put.toString());
-            Extras.setDirty(c, false);
+            Extras.markPublished(c, snap, now);
             return "Опубликовано. У остальных появится при ближайшем входе в приложение";
         } catch (java.io.IOException e) {
             String m = e.getMessage() == null ? "" : e.getMessage();

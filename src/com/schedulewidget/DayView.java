@@ -602,11 +602,11 @@ class DayView {
             });
             card.addView(tv);
         }
-        int n = Extras.materials(a, subj).size();
+        int n = Extras.materials(a, subj, Schedule.dkey(date)).size();
         if (n > 0) {
             TextView b = Ui.text(a, "📚 Доп. материал (" + n + ")", 13, fg, true);
             b.setPadding(0, Ui.dp(a, 8), Ui.dp(a, 12), Ui.dp(a, 4));
-            b.setOnClickListener(v -> a.startActivity(new android.content.Intent(a, ExtrasActivity.class).putExtra("subject", subj)));
+            b.setOnClickListener(v -> a.startActivity(new android.content.Intent(a, ExtrasActivity.class).putExtra("subject", subj).putExtra("date", Schedule.dkey(date))));
             card.addView(b);
         }
         if (author) {

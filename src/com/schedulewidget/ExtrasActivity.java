@@ -72,7 +72,7 @@ public class ExtrasActivity extends Activity {
 
     void showList() {
         header("📚 " + subject, this::finish);
-        List<Extras.Item> l = Extras.materials(this, subject);
+        List<Extras.Item> l = Extras.materials(this, subject, getIntent().getIntExtra("date", 0));
         ScrollView sv = new ScrollView(this);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);

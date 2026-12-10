@@ -84,6 +84,32 @@ class Extras {
         return r;
     }
 
+    /** Материалы по предмету для конкретного дня: с датой — только в этот день, без даты — всегда. */
+    static List<Item> materials(Context c, String subject, int dateKey) {
+        List<Item> r = new ArrayList<>();
+        for (Item it : materials(c, subject)) if (it.date == 0 || dateKey == 0 || it.date == dateKey) r.add(it);
+        return r;
+    }
+
+    /**
+     * Автор без неотправленных правок: взять свежий общий файл (например, правки с ПК) как свой список.
+     * Не трогает список, если есть неотправленное или скачанная копия старее нашей последней публикации.
+     */
+    static synchronized boolean adoptRemote(Context c, long remoteV, JSONArray items) {
+        if (dirty(c) || items == null || remoteV < mineSp(c).getLong("pubv", 0)) return false;
+        String sh = items.toString();
+        if (sh.equals(mineSp(c).getString("items", "[]"))) return false;
+        mineSp(c).edit().putString("items", sh).putBoolean("seeded", true).apply();
+        return true;
+    }
+
+    /** После успешной публикации: сбросить «есть неотправленное», только если список не менялся с момента чтения. */
+    static synchronized void markPublished(Context c, String snapshot, long v) {
+        SharedPreferences.Editor e = mineSp(c).edit().putLong("pubv", v);
+        if (snapshot.equals(mineSp(c).getString("items", "[]"))) e.putBoolean("dirty", false);
+        e.apply();
+    }
+
     static List<Item> materials(Context c, String subject) {
         List<Item> r = new ArrayList<>();
         for (Item it : active(c)) if (!it.isTest() && Homework.sameSubject(it.subject, subject)) r.add(it);
