@@ -23,6 +23,8 @@ class Deadline {
     static class Item {
         final String id, text;
         final int date;   // yyyymmdd
+        String subject = null, extraId = null;   // заданы только у общих контрольных (из Extras)
+        boolean quiz;                            // у общей контрольной есть тест подготовки
         Item(String id, int date, String text) { this.id = id; this.date = date; this.text = text; }
     }
 
@@ -97,6 +99,26 @@ class Deadline {
         return x.getTimeInMillis();
     }
 
+    /** Общие контрольные из extras.json (видимые сейчас). id флага включает дату, чтобы перенос не блокировался старым флагом. */
+    static List<Item> sharedTests(Context c) {
+        List<Item> r = new ArrayList<>();
+        try {
+            for (Extras.Item e : Extras.active(c)) {
+                if (!e.isTest() || e.date <= 0) continue;
+                Item it = new Item("x" + e.id + "_" + e.date, e.date, e.title);
+                it.subject = e.subject; it.extraId = e.id; it.quiz = Extras.hasQuiz(e) && !QuizActivity.done(c, e);   // тест есть и ещё не пройден на этом телефоне
+                r.add(it);
+            }
+        } catch (Exception ignored) { }
+        return r;
+    }
+
+    private static List<Item> everything(Context c) {
+        List<Item> l = all(c);
+        l.addAll(sharedTests(c));
+        return l;
+    }
+
     static boolean shown(Context c, Item it, int stage) { return sp(c).getBoolean("n_" + it.id + "_" + stage, false); }
 
     static void markShown(Context c, Item it, int stage) { sp(c).edit().putBoolean("n_" + it.id + "_" + stage, true).apply(); }
@@ -104,7 +126,7 @@ class Deadline {
     /** Ближайшее ещё не показанное напоминание после now (или Long.MAX_VALUE). */
     static long nextNotify(Context c, long now) {
         long best = Long.MAX_VALUE;
-        for (Item it : all(c))
+        for (Item it : everything(c))
             for (int s = 0; s < 2; s++) {
                 long t = stageTime(it, s);
                 if (t > now && t < best && !shown(c, it, s)) best = t;
@@ -116,7 +138,7 @@ class Deadline {
 
     /** Показывает наступившие напоминания. Вызывается из Notifier.run. */
     static void run(Context c, long now) {
-        for (Item it : all(c))
+        for (Item it : everything(c))
             for (int s = 0; s < 2; s++) {
                 long t = stageTime(it, s);
                 if (t > now || shown(c, it, s)) continue;
@@ -129,16 +151,27 @@ class Deadline {
     private static void post(Context c, Item it, int stage) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         nm.createNotificationChannel(new NotificationChannel("deadlines", "Контрольные и дедлайны", NotificationManager.IMPORTANCE_HIGH));
-        PendingIntent pi = PendingIntent.getActivity(c, 4, new Intent(c, MainActivity.class),
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        boolean sh = it.extraId != null;
+        Intent in = sh && it.quiz ? new Intent(c, QuizActivity.class).putExtra("id", it.extraId) : new Intent(c, MainActivity.class);
+        int req = sh ? 5000 + (it.id.hashCode() & 0xFFFF) : 4;
+        PendingIntent pi = PendingIntent.getActivity(c, req, in, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        String title, body;
+        if (sh) {
+            title = (stage == 0 ? "Завтра: контрольная по " : "Сегодня: контрольная по ") + it.subject;
+            body = it.text.trim().isEmpty() ? "Не забудьте подготовиться" : it.text.trim();
+            if (it.quiz) body += ". Пройдите тест подготовки";
+        } else {
+            title = (stage == 0 ? "Завтра: " : "Сегодня: ") + it.text;
+            body = stage == 0 ? "Не забудьте подготовиться" : "Удачи!";
+        }
         Notification n = new Notification.Builder(c, "deadlines")
                 .setSmallIcon(R.drawable.ic_notify)
-                .setContentTitle((stage == 0 ? "Завтра: " : "Сегодня: ") + it.text)
-                .setContentText(stage == 0 ? "Не забудьте подготовиться" : "Удачи!")
+                .setContentTitle(title)
+                .setContentText(body)
                 .setContentIntent(pi)
                 .setAutoCancel(true)
                 .build();
-        try { nm.notify(2000 + (it.id.hashCode() & 0xFFFF), n); } catch (SecurityException ignored) { }
+        try { nm.notify((sh ? 3000 : 2000) + (it.id.hashCode() & 0xFFFF), n); } catch (SecurityException ignored) { }
     }
 
     // ---------- отсчёт до каникул ----------

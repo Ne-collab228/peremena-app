@@ -28,6 +28,36 @@ class Extras {
         return new String[]{t.substring(0, i).trim(), t.substring(i + 8).trim()};
     }
 
+    /** Вопрос теста: текст, варианты ответа и индекс верного. */
+    static class Q {
+        final String q; final String[] opts; final int correct;
+        Q(String q, String[] opts, int correct) { this.q = q; this.opts = opts; this.correct = correct; }
+    }
+
+    /** Вопросы теста из поля x контрольной (JSON [{"q","o":[..],"a":индекс}]). Битые вопросы пропускаются; обычная контрольная вернёт пустой список. */
+    static List<Q> quiz(Item it) {
+        List<Q> r = new ArrayList<>();
+        if (it == null || !it.isTest() || it.text.isEmpty()) return r;
+        try {
+            JSONArray a = new JSONArray(it.text);
+            for (int i = 0; i < a.length(); i++) {
+                try {
+                    JSONObject o = a.getJSONObject(i);
+                    JSONArray oa = o.getJSONArray("o");
+                    String[] opts = new String[oa.length()];
+                    for (int j = 0; j < opts.length; j++) opts[j] = oa.getString(j);
+                    int c = o.getInt("a");
+                    String q = o.getString("q");
+                    if (q.trim().isEmpty() || opts.length < 2 || c < 0 || c >= opts.length) continue;
+                    r.add(new Q(q, opts, c));
+                } catch (Exception ignored) { }
+            }
+        } catch (Exception ignored) { }
+        return r;
+    }
+
+    static boolean hasQuiz(Item it) { return !quiz(it).isEmpty(); }
+
     static class Item {
         final String id, kind, subject, title, text;
         final int date;      // yyyymmdd контрольной (для материала 0)
@@ -127,7 +157,7 @@ class Extras {
     static List<Item> tests(Context c, String subject, int dateKey) {
         List<Item> r = new ArrayList<>();
         int today = Schedule.dkey(Calendar.getInstance());
-        for (Item it : active(c)) if (it.isTest() && (it.date >= dateKey || dateKey == today) && Homework.sameSubject(it.subject, subject)) r.add(it);
+        for (Item it : active(c)) if (it.isTest() && it.date >= today && (it.date >= dateKey || dateKey == today) && Homework.sameSubject(it.subject, subject)) r.add(it);
         java.util.Collections.sort(r, (x, y) -> Integer.compare(x.date, y.date));
         return r;
     }
@@ -146,6 +176,9 @@ class Extras {
         x.set(Calendar.HOUR_OF_DAY, EXP_HOUR); x.set(Calendar.MINUTE, 0); x.set(Calendar.SECOND, 0); x.set(Calendar.MILLISECOND, 0);
         return x.getTimeInMillis();
     }
+
+    /** Контрольная с тестом подготовки живёт как материал (EXP_DAYS дней, исчезает в EXP_HOUR:00), но не короче самой контрольной. */
+    static long expForQuiz(long now, int dateKey) { return Math.max(expForMaterial(now), expForTest(dateKey)); }
 
     /** Контрольная исчезает на следующий день после даты в EXP_HOUR:00. */
     static long expForTest(int dateKey) {

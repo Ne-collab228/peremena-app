@@ -601,6 +601,15 @@ class DayView {
                 return true;
             });
             card.addView(tv);
+            int[] pg = QuizActivity.progress(a, t);
+            if (pg[1] > 0) {
+                String label = pg[0] == pg[1] ? "✅ Тест пройден: " + pg[2] + " из " + pg[1]
+                        : pg[0] > 0 ? "▶ Продолжить тест (" + pg[0] + "/" + pg[1] + ")" : "🎯 Подготовиться: тест, вопросов " + pg[1];
+                TextView qb = Ui.text(a, label, 13, fg, true);
+                qb.setPadding(0, Ui.dp(a, 4), Ui.dp(a, 12), Ui.dp(a, 4));
+                qb.setOnClickListener(v -> a.startActivity(new android.content.Intent(a, QuizActivity.class).putExtra("id", t.id)));
+                card.addView(qb);
+            }
         }
         int n = Extras.materials(a, subj, Schedule.dkey(date)).size();
         if (n > 0) {
