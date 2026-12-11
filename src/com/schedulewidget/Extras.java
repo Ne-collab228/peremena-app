@@ -160,11 +160,11 @@ class Extras {
         return r;
     }
 
-    /** Контрольные по предмету, которые ещё впереди (или сегодня) относительно показываемой даты. */
+    /** Контрольные по предмету, назначенные именно на показываемую дату (на другие дни этого урока не попадают). */
     static List<Item> tests(Context c, String subject, int dateKey) {
         List<Item> r = new ArrayList<>();
         int today = Schedule.dkey(Calendar.getInstance());
-        for (Item it : active(c)) if (it.isTest() && it.date >= today && (it.date >= dateKey || dateKey == today) && Homework.sameSubject(it.subject, subject)) r.add(it);
+        for (Item it : active(c)) if (it.isTest() && it.date >= today && it.date == dateKey && Homework.sameSubject(it.subject, subject)) r.add(it);
         java.util.Collections.sort(r, (x, y) -> Integer.compare(x.date, y.date));
         return r;
     }
