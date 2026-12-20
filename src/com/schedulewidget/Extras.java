@@ -31,7 +31,8 @@ class Extras {
     /** Вопрос теста: текст, варианты ответа и индекс верного. */
     static class Q {
         final String q; final String[] opts; final int correct;
-        Q(String q, String[] opts, int correct) { this.q = q; this.opts = opts; this.correct = correct; }
+        final int v;   // номер варианта теста (1, 2, …); 0 — вопрос без варианта (входит в любой)
+        Q(String q, String[] opts, int correct, int v) { this.q = q; this.opts = opts; this.correct = correct; this.v = v; }
     }
 
     /** Вопросы теста из поля x контрольной (JSON [{"q","o":[..],"a":индекс}]). Битые вопросы пропускаются; обычная контрольная вернёт пустой список. */
@@ -49,7 +50,7 @@ class Extras {
                     int c = o.getInt("a");
                     String q = o.getString("q");
                     if (q.trim().isEmpty() || opts.length < 2 || c < 0 || c >= opts.length) continue;
-                    r.add(new Q(q, opts, c));
+                    r.add(new Q(q, opts, c, Math.max(0, o.optInt("v", 0))));
                 } catch (Exception ignored) { }
             }
         } catch (Exception ignored) { }
@@ -57,6 +58,22 @@ class Extras {
     }
 
     static boolean hasQuiz(Item it) { return !quiz(it).isEmpty(); }
+
+    /** Номера вариантов теста по возрастанию; пусто, если вариантов меньше двух (обычный тест). */
+    static List<Integer> variants(Item it) {
+        java.util.TreeSet<Integer> s = new java.util.TreeSet<>();
+        for (Q q : quiz(it)) if (q.v > 0) s.add(q.v);
+        return s.size() >= 2 ? new ArrayList<>(s) : new ArrayList<Integer>();
+    }
+
+    /** Вопросы одного варианта (плюс вопросы без номера варианта); v == 0 — все вопросы теста. */
+    static List<Q> quiz(Item it, int v) {
+        List<Q> all = quiz(it);
+        if (v <= 0) return all;
+        List<Q> r = new ArrayList<>();
+        for (Q q : all) if (q.v == 0 || q.v == v) r.add(q);
+        return r;
+    }
 
     static class Item {
         final String id, kind, subject, title, text;

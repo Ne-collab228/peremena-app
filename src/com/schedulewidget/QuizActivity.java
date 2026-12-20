@@ -23,6 +23,8 @@ public class QuizActivity extends Activity {
     static final int OK = 0xFF2E9E5B, BAD = 0xFFD64545;
 
     String id;
+    String sid;                               // ключ результатов: id теста, для варианта — id + "#" + номер варианта
+    int variant;                              // выбранный вариант; 0 — обычный тест или вариант ещё не выбран
     List<Extras.Q> qs = new ArrayList<>();   // вопросы в текущем порядке прохождения
     int pos;                                  // номер текущего вопроса; == qs.size() — показан итог
     int[] chosen;                             // выбранный вариант по каждому вопросу, -1 — не отвечено
@@ -45,10 +47,14 @@ public class QuizActivity extends Activity {
         frame.addView(root, new FrameLayout.LayoutParams(-1, -1));
         setContentView(frame);
         item = id == null ? null : Extras.byId(this, id);
+        variant = b != null ? b.getInt("v", 0) : getIntent().getIntExtra("v", 0);
+        if (item != null && !Extras.variants(item).contains(variant)) variant = 0;
+        sid = sidOf(id, variant);
         load();
         show();
     }
 
+    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putInt("v", variant); }   // поворот экрана не возвращает к выбору варианта
     @Override protected void onResume() { super.onResume(); if (bg != null) bg.setActive(true); }
     @Override protected void onDestroy() { if (counter != null) counter.cancel(); super.onDestroy(); }
     @Override protected void onPause() { if (bg != null) bg.setActive(false); super.onPause(); }
@@ -56,11 +62,23 @@ public class QuizActivity extends Activity {
     // ---------- состояние: хранится на телефоне, тест проходится один раз ----------
     static android.content.SharedPreferences sp(android.content.Context c) { return c.getSharedPreferences("quiz", MODE_PRIVATE); }
 
-    /** {отвечено, всего, верно}; всего 0 — теста нет. */
+    static String sidOf(String id, int v) { return v > 0 ? id + "#" + v : id; }
+
+    /** {отвечено, всего, верно}; всего 0 — теста нет. Для теста с вариантами — сумма по всем вариантам. */
     static int[] progress(android.content.Context c, Extras.Item it) {
-        List<Extras.Q> all = Extras.quiz(it);
+        List<Integer> vs = Extras.variants(it);
+        if (vs.isEmpty()) return progress(c, it, 0);
+        int[] sum = new int[3];
+        for (int v : vs) { int[] p = progress(c, it, v); for (int i = 0; i < 3; i++) sum[i] += p[i]; }
+        return sum;
+    }
+
+    /** Прогресс одного варианта (v == 0 — обычный тест). */
+    static int[] progress(android.content.Context c, Extras.Item it, int v) {
+        List<Extras.Q> all = Extras.quiz(it, v);
         if (all.isEmpty()) return new int[]{0, 0, 0};
-        int[] ord = parse(sp(c).getString("o_" + it.id, ""), all.size()), ch = parse(sp(c).getString("c_" + it.id, ""), all.size());
+        String sid = sidOf(it.id, v);
+        int[] ord = parse(sp(c).getString("o_" + sid, ""), all.size()), ch = parse(sp(c).getString("c_" + sid, ""), all.size());
         if (ord == null || ch == null) return new int[]{0, all.size(), 0};
         for (int o : ord) if (o < 0 || o >= all.size()) return new int[]{0, all.size(), 0};
         int ans = 0, right = 0;
@@ -68,8 +86,16 @@ public class QuizActivity extends Activity {
         return new int[]{ans, all.size(), right};
     }
 
+    /** Тест пройден; для теста с вариантами — пройден хотя бы один вариант (для напоминаний этого достаточно). */
     static boolean done(android.content.Context c, Extras.Item it) {
-        int[] p = progress(c, it);
+        List<Integer> vs = Extras.variants(it);
+        if (vs.isEmpty()) return doneV(c, it, 0);
+        for (int v : vs) if (doneV(c, it, v)) return true;
+        return false;
+    }
+
+    static boolean doneV(android.content.Context c, Extras.Item it, int v) {
+        int[] p = progress(c, it, v);
         return p[1] > 0 && p[0] == p[1];
     }
 
@@ -94,9 +120,10 @@ public class QuizActivity extends Activity {
     void load() {
         qs = new ArrayList<>();
         if (item == null) return;
-        List<Extras.Q> all = Extras.quiz(item);
+        if (variant == 0 && !Extras.variants(item).isEmpty()) return;   // сначала выбор варианта
+        List<Extras.Q> all = Extras.quiz(item, variant);
         if (all.isEmpty()) return;
-        int[] ord = parse(sp(this).getString("o_" + id, ""), all.size()), ch = parse(sp(this).getString("c_" + id, ""), all.size());
+        int[] ord = parse(sp(this).getString("o_" + sid, ""), all.size()), ch = parse(sp(this).getString("c_" + sid, ""), all.size());
         boolean ok = ord != null && ch != null;
         if (ok) for (int o : ord) if (o < 0 || o >= all.size()) ok = false;
         if (!ok) {
@@ -107,7 +134,7 @@ public class QuizActivity extends Activity {
             for (int i = 0; i < ord.length; i++) ord[i] = idx.get(i);
             ch = new int[all.size()];
             java.util.Arrays.fill(ch, -1);
-            sp(this).edit().putString("o_" + id, join(ord)).putString("c_" + id, join(ch)).apply();
+            sp(this).edit().putString("o_" + sid, join(ord)).putString("c_" + sid, join(ch)).apply();
         }
         for (int o : ord) qs.add(all.get(o));
         chosen = ch;
@@ -118,12 +145,14 @@ public class QuizActivity extends Activity {
         android.content.SharedPreferences.Editor e = sp(this).edit();
         for (String k : new ArrayList<>(sp(this).getAll().keySet())) {
             String tid = k.length() > 2 ? k.substring(2) : "";
+            int hash = tid.indexOf('#');
+            if (hash >= 0) tid = tid.substring(0, hash);
             if (Extras.byId(this, tid) == null) e.remove(k);
         }
         e.apply();
     }
 
-    void saveAnswers() { sp(this).edit().putString("c_" + id, join(chosen)).apply(); }
+    void saveAnswers() { sp(this).edit().putString("c_" + sid, join(chosen)).apply(); }
 
     void header(String title) {
         LinearLayout head = new LinearLayout(this);
@@ -154,6 +183,7 @@ public class QuizActivity extends Activity {
 
     void show() {
         root.removeAllViews();
+        if (item != null && variant == 0 && !Extras.variants(item).isEmpty()) { showVariants(); return; }
         if (item == null || qs.isEmpty()) {
             header("🎯 Подготовка");
             root.addView(Ui.text(this, "Тест недоступен: контрольная уже прошла или тест удалён", 15, Ui.MUTED, false), Ui.margins(this, Ui.lp(-2, -2), 20, 20, 20, 0));
@@ -162,8 +192,39 @@ public class QuizActivity extends Activity {
         if (pos >= qs.size()) showResult(); else showQuestion();
     }
 
-    void showQuestion() {
+    /** Выбор варианта: у каждого свои вопросы и свой результат, пройти можно все. */
+    void showVariants() {
         header("🎯 " + (item.title.isEmpty() ? "Подготовка" : item.title));
+        root.addView(Ui.text(this, sub(), 12, Ui.MUTED, false), Ui.margins(this, Ui.lp(-2, -2), 20, 0, 20, 4));
+        root.addView(Ui.text(this, "Выбери вариант. Вопросы в вариантах разные, результат у каждого свой.", 14, Ui.TEXT, false), Ui.margins(this, Ui.lp(-2, -2), 20, 0, 20, 12));
+        ScrollView sv = new ScrollView(this);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(Ui.dp(this, 16), Ui.dp(this, 4), Ui.dp(this, 16), Ui.dp(this, 24));
+        for (final int v : Extras.variants(item)) {
+            int[] p = progress(this, item, v);
+            String st = p[0] == p[1] && p[1] > 0 ? "✅ пройден: " + p[2] + " из " + p[1] : p[0] > 0 ? "▶ продолжить (" + p[0] + "/" + p[1] + ")" : p[1] + " вопросов";
+            TextView c = Ui.text(this, "Вариант " + v + "\n" + st, 17, Ui.TEXT, true);
+            c.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
+            Glass.apply(c, 18);
+            c.setOnClickListener(x -> openVariant(v));
+            body.addView(c, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 10));
+        }
+        sv.addView(body);
+        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+        Anim.stagger(body);
+    }
+
+    void openVariant(int v) {
+        variant = v;
+        sid = sidOf(id, v);
+        lastShown = 0;
+        load();
+        show();
+    }
+
+    void showQuestion() {
+        header("🎯 " + (item.title.isEmpty() ? "Подготовка" : item.title) + (variant > 0 ? " · вариант " + variant : ""));
         final Extras.Q q = qs.get(pos);
         final TextView subT = Ui.text(this, sub(), 12, Ui.MUTED, false), cntT = Ui.text(this, "Вопрос " + (pos + 1) + " из " + qs.size(), 13, Ui.ACCENT_TEXT, true);
         root.addView(subT, Ui.margins(this, Ui.lp(-2, -2), 20, 0, 20, 4));
@@ -263,7 +324,7 @@ public class QuizActivity extends Activity {
     }
 
     void showResult() {
-        header("🎯 Результат");
+        header("🎯 Результат" + (variant > 0 ? " · вариант " + variant : ""));
         int right = 0;
         List<Extras.Q> wrong = new ArrayList<>();
         for (int i = 0; i < qs.size(); i++) {
@@ -298,6 +359,13 @@ public class QuizActivity extends Activity {
                 body.addView(card, Ui.margins(this, Ui.lp(-1, -2), 0, 0, 0, 8));
             }
         }
+        if (variant > 0) {
+            body.addView(Ui.text(this, "✅ Вариант " + variant + " пройден. Заново его проходить не нужно: перечитай материалы по ошибкам или возьми другой вариант.", 13, Ui.MUTED, false), Ui.margins(this, Ui.lp(-1, -2), 4, 12, 4, 0));
+            TextView other = Ui.pill(this, "Другие варианты", Ui.ACCENT, 0xFFFFFFFF);
+            Anim.press(other);
+            other.setOnClickListener(x -> openVariant(0));
+            body.addView(other, Ui.margins(this, Ui.lp(-1, -2), 0, 14, 0, 0));
+        } else
         body.addView(Ui.text(this, "✅ Тест пройден. Второй раз его проходить не нужно: лучше перечитай материалы по ошибкам.", 13, Ui.MUTED, false), Ui.margins(this, Ui.lp(-1, -2), 4, 12, 4, 0));
         sv.addView(body);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));

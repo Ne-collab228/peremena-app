@@ -599,9 +599,14 @@ class DayView {
                 card.addView(tv);
             }
             int[] pg = QuizActivity.progress(a, t);
+            java.util.List<Integer> vars = Extras.variants(t);
             if (pg[1] > 0) {
                 String label;
-                if (t.practice) label = pg[0] == pg[1] ? "✅ Проверка знаний пройдена: " + pg[2] + " из " + pg[1]
+                if (!vars.isEmpty()) {
+                    int dn = 0;
+                    for (int vv : vars) if (QuizActivity.doneV(a, t, vv)) dn++;
+                    label = "🎯 " + (t.practice ? "Проверка знаний" : "Тест") + (t.title.isEmpty() ? "" : ": " + t.title) + " · вариантов " + vars.size() + (dn > 0 ? ", пройдено " + dn : "");
+                } else if (t.practice) label = pg[0] == pg[1] ? "✅ Проверка знаний пройдена: " + pg[2] + " из " + pg[1]
                         : pg[0] > 0 ? "▶ Продолжить проверку знаний (" + pg[0] + "/" + pg[1] + ")"
                         : "🎯 Проверка знаний" + (t.title.isEmpty() ? "" : ": " + t.title) + " · " + pg[1] + " вопр.";
                 else label = pg[0] == pg[1] ? "✅ Тест пройден: " + pg[2] + " из " + pg[1]
