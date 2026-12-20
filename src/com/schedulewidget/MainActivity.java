@@ -1049,6 +1049,24 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Отмена", null).show();
     }
 
+    java.util.function.Consumer<android.net.Uri> onPick;
+
+    /** Системный выбор файла (docx, текст, картинка); результат уйдёт в cb. */
+    void pickFile(java.util.function.Consumer<android.net.Uri> cb) {
+        onPick = cb;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain", "image/*", "application/octet-stream"});
+        try { startActivityForResult(i, 7711); } catch (Exception e) { Toast.makeText(this, "Не найдено приложение для выбора файла", Toast.LENGTH_LONG).show(); }
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != 7711) return;
+        java.util.function.Consumer<android.net.Uri> cb = onPick;
+        onPick = null;   // при отмене не держим диалог и Activity
+        if (res == RESULT_OK && data != null && data.getData() != null && cb != null) cb.accept(data.getData());
+    }
+
     void runNet(String start, final java.util.function.Supplier<String> job) {
         Toast.makeText(this, start, Toast.LENGTH_SHORT).show();
         final android.content.Context app = getApplicationContext();

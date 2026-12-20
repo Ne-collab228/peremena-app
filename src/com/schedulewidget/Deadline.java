@@ -148,7 +148,7 @@ class Deadline {
             }
     }
 
-    private static void post(Context c, Item it, int stage) {
+    static void post(Context c, Item it, int stage) {
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         nm.createNotificationChannel(new NotificationChannel("deadlines", "Контрольные и дедлайны", NotificationManager.IMPORTANCE_HIGH));
         boolean sh = it.extraId != null;

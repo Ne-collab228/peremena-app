@@ -55,6 +55,7 @@ class Updater {
 
     /** Есть ли новая версия. Блокирует (сеть): звать из потока. При любой ошибке — null. */
     static Info check(Context c) {
+        if (Flavor.TEST) return null;   // тестовая копия не обновляется из Releases (другой пакет)
         try {
             HttpURLConnection h = (HttpURLConnection) new URL(API).openConnection();
             h.setConnectTimeout(10000);

@@ -87,6 +87,7 @@ public class ExtrasActivity extends Activity {
             card.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
             Glass.apply(card, 20);
             card.addView(Ui.text(this, it.title.isEmpty() ? "Без названия" : it.title, 17, Ui.TEXT, true));
+            if (it.hasFile()) card.addView(Ui.text(this, "📎 " + it.file + (it.fsize > 0 ? " · " + size(it.fsize) : ""), 13, Ui.ACCENT_TEXT, true), Ui.margins(this, Ui.lp(-2, -2), 0, 4, 0, 0));
             String prev = Extras.splitAnswers(it.text)[0].replace('\n', ' ');
             if (prev.length() > 110) prev = prev.substring(0, 110) + "…";
             if (!prev.isEmpty()) card.addView(Ui.text(this, prev, 13, Ui.MUTED, false), Ui.margins(this, Ui.lp(-2, -2), 0, 4, 0, 0));
@@ -121,8 +122,9 @@ public class ExtrasActivity extends Activity {
         final TextView txt = Ui.text(this, parts[0], readSize, Ui.TEXT, false);
         final TextView ans = Ui.text(this, parts[1], readSize, Ui.TEXT, false);
         TextView minus = Ui.pill(this, "A−", 0, Ui.ACCENT_TEXT), plus = Ui.pill(this, "A+", 0, Ui.ACCENT_TEXT);
-        minus.setOnClickListener(v -> { readSize = Math.max(12, readSize - 2); txt.setTextSize(readSize * Ui.SCALE); ans.setTextSize(readSize * Ui.SCALE); });
-        plus.setOnClickListener(v -> { readSize = Math.min(34, readSize + 2); txt.setTextSize(readSize * Ui.SCALE); ans.setTextSize(readSize * Ui.SCALE); });
+        final Runnable[] redraw = {null};   // перерисовка файла при смене размера шрифта
+        minus.setOnClickListener(v -> { readSize = Math.max(12, readSize - 2); txt.setTextSize(readSize * Ui.SCALE); ans.setTextSize(readSize * Ui.SCALE); if (redraw[0] != null) redraw[0].run(); });
+        plus.setOnClickListener(v -> { readSize = Math.min(34, readSize + 2); txt.setTextSize(readSize * Ui.SCALE); ans.setTextSize(readSize * Ui.SCALE); if (redraw[0] != null) redraw[0].run(); });
         tools.addView(minus, Ui.margins(this, Ui.lp(-2, -2), 0, 0, 6, 0));
         tools.addView(plus);
         root.addView(tools);
@@ -132,7 +134,13 @@ public class ExtrasActivity extends Activity {
         body.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 40));
         txt.setLineSpacing(0, 1.25f);
         txt.setTextIsSelectable(true);
-        body.addView(txt);
+        if (!parts[0].isEmpty()) body.addView(txt);
+        if (it.hasFile()) {
+            final LinearLayout fileBox = new LinearLayout(this);
+            fileBox.setOrientation(LinearLayout.VERTICAL);
+            body.addView(fileBox, Ui.margins(this, Ui.lp(-1, -2), 0, parts[0].isEmpty() ? 0 : 16, 0, 0));
+            loadFile(it, fileBox, redraw);
+        }
         if (!parts[1].isEmpty()) {   // ответы прячем: сначала решаешь сам
             ans.setLineSpacing(0, 1.25f);
             ans.setTextIsSelectable(true);
@@ -144,6 +152,101 @@ public class ExtrasActivity extends Activity {
         }
         sv.addView(body);
         root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+    }
+
+    /** Файл материала: скачать (или взять из кэша) и показать в читалке — docx, текст или картинка. */
+    void loadFile(final Extras.Item it, final LinearLayout box, final Runnable[] redraw) {
+        box.removeAllViews();
+        redraw[0] = null;
+        box.addView(Ui.text(this, "Загружаю файл…", 14, Ui.MUTED, false));
+        final android.content.Context app = getApplicationContext();
+        final int width = getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 40);
+        new Thread(() -> {
+            String[] err = {null};
+            java.io.File f = Files.obtain(app, it, err);
+            Object model = null;
+            String bad = err[0];
+            if (f != null) {
+                try {
+                    if (Files.ext(it.file).equals("docx")) model = DocxReader.load(f);
+                    else if (Files.ext(it.file).equals("txt")) model = readText(f);
+                    else if (Files.isImage(it.file)) model = decodeImage(f);
+                    else bad = "Этот формат файла в приложении не открывается";
+                    if (model == null && bad == null) bad = "Не удалось открыть файл";
+                } catch (Throwable t) {
+                    boolean big = t instanceof OutOfMemoryError || "too big".equals(t.getMessage());
+                    bad = big ? "Документ слишком большой для просмотра на телефоне" : "Не удалось открыть файл. Возможно, он повреждён";
+                }
+                if (bad != null) f.delete();   // битый кэш не оставляем: повторная попытка скачает заново
+            }
+            final Object m = model;
+            final String msg = bad;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || !it.id.equals(openId)) return;
+                box.removeAllViews();
+                if (m == null) {
+                    box.addView(Ui.text(this, msg == null ? "Не удалось открыть файл" : msg, 14, Ui.MUTED, false));
+                    TextView retry = Ui.pill(this, "Повторить", Ui.ACCENT, 0xFFFFFFFF);
+                    retry.setOnClickListener(v -> loadFile(it, box, redraw));
+                    box.addView(retry, Ui.margins(this, Ui.lp(-2, -2), 0, 12, 0, 0));
+                    return;
+                }
+                redraw[0] = () -> {
+                    box.removeAllViews();
+                    try { drawFile(it, m, box, width); }
+                    catch (Throwable t) { box.removeAllViews(); box.addView(Ui.text(this, "Не удалось показать файл", 14, Ui.MUTED, false)); }
+                };
+                redraw[0].run();
+            });
+        }).start();
+    }
+
+    void drawFile(Extras.Item it, Object m, LinearLayout box, int width) {
+        if (m instanceof DocxReader) {
+            ((DocxReader) m).build(this, box, readSize, Ui.TEXT, 0x66000000 | (Ui.MUTED & 0xFFFFFF), width);
+        } else if (m instanceof String) {
+            TextView t = Ui.text(this, (String) m, readSize, Ui.TEXT, false);
+            t.setLineSpacing(0, 1.25f);
+            t.setTextIsSelectable(true);
+            box.addView(t);
+        } else if (m instanceof android.graphics.Bitmap) {
+            android.widget.ImageView iv = new android.widget.ImageView(this);
+            iv.setImageBitmap((android.graphics.Bitmap) m);
+            iv.setAdjustViewBounds(true);
+            iv.setMaxWidth(width);
+            box.addView(iv, Ui.lp(-2, -2));
+        }
+    }
+
+    static String readText(java.io.File f) throws Exception {
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        try (java.io.InputStream in = new java.io.FileInputStream(f)) {
+            byte[] buf = new byte[16384];
+            for (int n; (n = in.read(buf)) > 0; ) bo.write(buf, 0, n);
+        }
+        byte[] b = bo.toByteArray();
+        boolean u16 = b.length >= 2 && ((b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xFE || (b[0] & 0xFF) == 0xFE && (b[1] & 0xFF) == 0xFF);
+        String s = new String(b, u16 ? "UTF-16" : "UTF-8");
+        if (s.startsWith("\uFEFF")) s = s.substring(1);
+        if (!u16 && s.indexOf('\uFFFD') >= 0) s = new String(b, "windows-1251");   // старые тексты из Блокнота
+        if (s.length() > 300000) s = s.substring(0, 300000) + "\n…";
+        return s;
+    }
+
+    static android.graphics.Bitmap decodeImage(java.io.File f) {
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(f.getPath(), o);
+        int ss = 1;
+        while (Math.max(o.outWidth, o.outHeight) / (ss * 2) >= 2048) ss *= 2;
+        android.graphics.BitmapFactory.Options d = new android.graphics.BitmapFactory.Options();
+        d.inSampleSize = ss;
+        return android.graphics.BitmapFactory.decodeFile(f.getPath(), d);
+    }
+
+    static String size(long b) {
+        if (b >= 1024 * 1024) return String.format(java.util.Locale.ROOT, "%.1f МБ", b / 1048576.0);
+        return Math.max(1, b / 1024) + " КБ";
     }
 
     static String until(long ms) {

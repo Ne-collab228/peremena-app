@@ -644,6 +644,10 @@ class DayView {
         a.runNet("Публикую…", () -> Sync.publishExtras(a.getApplicationContext()));
     }
 
+    /** Черновик материала с файлом: если загрузка не удалась, при повторном открытии диалога ничего не набирать заново. */
+    private static String[] draft;      // {предмет, название, текст, имя файла}
+    private static byte[] draftData;
+
     static void materialDialog(final MainActivity a, final String subject) {
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -652,7 +656,7 @@ class DayView {
         title.setHint("Название, например: Краткий пересказ главы 5");
         title.setSingleLine(true);
         title.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        text.setHint("Вставьте текст (до " + Extras.MAX_TEXT + " символов)");
+        text.setHint("Вставьте текст (до " + Extras.MAX_TEXT + " символов) или прикрепите файл");
         text.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(Extras.MAX_TEXT)});
         text.setMinLines(6);
         text.setGravity(Gravity.TOP);
@@ -660,6 +664,47 @@ class DayView {
                 | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         box.addView(title);
         box.addView(text);
+        // файл: Word (docx, с таблицами), текст или картинка — читается в читалке приложения
+        final String[] fname = {null};
+        final byte[][] fdata = {null};
+        final TextView fileBtn = Ui.text(a, "📎 Прикрепить файл (docx, txt, картинка)", 14, Ui.ACCENT_TEXT, true);
+        fileBtn.setPadding(0, Ui.dp(a, 14), 0, Ui.dp(a, 6));
+        fileBtn.setOnClickListener(v -> a.pickFile(uri -> new Thread(() -> {
+            String name = "file";
+            try (android.database.Cursor cur = a.getContentResolver().query(uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (cur != null && cur.moveToFirst() && cur.getString(0) != null) name = cur.getString(0);
+            } catch (Exception ignored) { }
+            final String nm = name;
+            String bad = null;
+            byte[] data = null;
+            if (!Files.supported(nm)) bad = Files.ext(nm).equals("doc") ? "Старый формат .doc не поддерживается: сохраните файл как .docx" : "Формат не поддерживается. Подходят docx, txt и картинки";
+            else try (java.io.InputStream in = a.getContentResolver().openInputStream(uri)) {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                for (int n; (n = in.read(buf)) > 0; ) {
+                    bo.write(buf, 0, n);
+                    if (bo.size() > Files.MAX_BYTES) { bad = "Файл больше " + (Files.MAX_BYTES / 1048576) + " МБ"; break; }
+                }
+                if (bad == null) data = bo.toByteArray();
+            } catch (Exception e) { bad = "Не удалось прочитать файл"; }
+            final String err = bad;
+            final byte[] dd = data;
+            a.runOnUiThread(() -> {
+                if (err != null) { android.widget.Toast.makeText(a, err, android.widget.Toast.LENGTH_LONG).show(); return; }
+                fname[0] = nm;
+                fdata[0] = dd;
+                fileBtn.setText("📎 " + nm + " · " + ExtrasActivity.size(dd.length) + " (нажмите, чтобы заменить)");
+                if (title.getText().toString().trim().isEmpty()) title.setText(nm.replaceAll("\\.[^.]*$", ""));
+            });
+        }).start()));
+        box.addView(fileBtn);
+        if (draft != null && draft[0].equals(subject) && draftData != null) {   // вернулись после неудачной загрузки
+            title.setText(draft[1]);
+            text.setText(draft[2]);
+            fname[0] = draft[3];
+            fdata[0] = draftData;
+            fileBtn.setText("📎 " + draft[3] + " · " + ExtrasActivity.size(draftData.length) + " (нажмите, чтобы заменить)");
+        }
         android.widget.ScrollView sv = new android.widget.ScrollView(a);
         sv.addView(box);
         new android.app.AlertDialog.Builder(a, Ui.dialogTheme()).setTitle("Доп. материал: " + subject)
@@ -667,12 +712,31 @@ class DayView {
                 .setView(sv)
                 .setPositiveButton("Опубликовать", (d, w) -> {
                     String x = text.getText().toString().trim();
+                    if (fdata[0] != null) {
+                        final String name = fname[0], ttl = title.getText().toString().trim().isEmpty() ? name : title.getText().toString();
+                        final byte[] data = fdata[0];
+                        draft = new String[]{subject, title.getText().toString(), x, name};
+                        draftData = data;
+                        a.runNet("Загружаю файл…", () -> {
+                            long now = System.currentTimeMillis();
+                            String id = "e" + now;
+                            Extras.Item tmp = new Extras.Item(id, Extras.KIND_MATERIAL, subject, ttl, "", 0, 0);
+                            tmp.file = name;
+                            String err = Files.upload(a, tmp, data);
+                            if (err != null) return err;
+                            try { Files.saveCache(a, tmp, data); } catch (Exception ignored) { }
+                            Extras.addFileMaterial(a, id, now, subject, ttl, x, name, data.length);
+                            draft = null; draftData = null;   // запись сохранена (дальше при сбое сети она дойдёт позже сама)
+                            return Sync.publishExtras(a.getApplicationContext());
+                        });
+                        return;
+                    }
                     if (x.isEmpty()) return;
                     Extras.addMaterial(a, subject, title.getText().toString(), x);
                     a.render();
                     publishExtras(a);
                 })
-                .setNegativeButton("Отмена", null).show();
+                .setNegativeButton("Отмена", (d, w) -> { draft = null; draftData = null; }).show();
     }
 
     static void testDialog(final MainActivity a, final String subject, final int lessonKey) {

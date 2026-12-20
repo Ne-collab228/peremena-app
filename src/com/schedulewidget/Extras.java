@@ -62,11 +62,14 @@ class Extras {
         final String id, kind, subject, title, text;
         final int date;      // yyyymmdd контрольной (для материала 0)
         final long exp;      // когда запись исчезает, мс
+        String file = "";    // имя прикреплённого файла (docx, txt, картинка); пусто — материал без файла
+        long fsize;          // размер файла в байтах
         boolean practice;    // «проверка знаний»: тест без настоящей контрольной (без плашки «Контрольная» и без напоминаний)
         Item(String id, String kind, String subject, String title, String text, int date, long exp) {
             this.id = id; this.kind = kind; this.subject = subject; this.title = title; this.text = text; this.date = date; this.exp = exp;
         }
         boolean isTest() { return KIND_TEST.equals(kind); }
+        boolean hasFile() { return !isTest() && !file.isEmpty(); }
     }
 
     static SharedPreferences mineSp(Context c) { return c.getSharedPreferences("extras_mine", Context.MODE_PRIVATE); }
@@ -83,6 +86,8 @@ class Extras {
                     Item it = new Item(o.optString("id"), o.optString("k", KIND_MATERIAL), o.optString("s"), o.optString("h"),
                             o.optString("x"), o.optInt("d", 0), o.optLong("e", 0));
                     it.practice = o.optInt("p", 0) == 1;
+                    it.file = o.optString("f", "");
+                    it.fsize = o.optLong("fz", 0);
                     r.add(it);
                 } catch (Exception ignored) { }   // битая запись не должна ронять остальные
             }
@@ -98,6 +103,7 @@ class Extras {
                 JSONObject o = new JSONObject().put("id", it.id).put("k", it.kind).put("s", it.subject).put("h", it.title)
                         .put("x", it.text).put("d", it.date).put("e", it.exp);
                 if (it.practice) o.put("p", 1);
+                if (!it.file.isEmpty()) o.put("f", it.file).put("fz", it.fsize);
                 a.put(o);
             }
         } catch (Exception ignored) { }
@@ -125,6 +131,7 @@ class Extras {
         long now = System.currentTimeMillis();
         List<Item> r = new ArrayList<>();
         for (Item it : src) if (it.exp > now) r.add(it);
+        if (Flavor.TEST) r.addAll(Demo.items());   // тестовая сборка: демо-тесты
         return r;
     }
 
@@ -216,6 +223,18 @@ class Extras {
         String tx = text.trim();
         if (tx.length() > MAX_TEXT) tx = tx.substring(0, MAX_TEXT);
         l.add(new Item("e" + now, KIND_MATERIAL, subject, title.trim(), tx, 0, expForMaterial(now)));
+        save(c, l);
+    }
+
+    /** Материал с файлом: id задан заранее (по нему называется файл в репозитории). */
+    static synchronized void addFileMaterial(Context c, String id, long now, String subject, String title, String note, String fileName, long size) {
+        List<Item> l = pruned(c);
+        String tx = note.trim();
+        if (tx.length() > MAX_TEXT) tx = tx.substring(0, MAX_TEXT);
+        Item it = new Item(id, KIND_MATERIAL, subject, title.trim(), tx, 0, expForMaterial(now));
+        it.file = fileName;
+        it.fsize = size;
+        l.add(it);
         save(c, l);
     }
 

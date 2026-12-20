@@ -283,6 +283,7 @@ public class Sync {
             JSONObject o = new JSONObject(new String((byte[]) r[1], "UTF-8"));
             if (!o.has("items")) return false;   // не тот файл — не трогаем то, что есть
             boolean ch = Extras.saveShared(c, o.optLong("v", 0), o.optJSONArray("items"));
+            Files.cleanCache(c, Extras.active(c));
             if (r[2] != null) s.edit().putString("ex_etag", (String) r[2]).apply();
             return ch;
         } catch (java.io.FileNotFoundException e) {
@@ -319,6 +320,8 @@ public class Sync {
             if (sha != null) put.put("sha", sha);
             send("PUT", EX_API, tok, put.toString());
             Extras.markPublished(c, snap, now);
+            Files.cleanCache(c, l);
+            Files.prune(c, l);
             return "Опубликовано. У остальных появится при ближайшем входе в приложение";
         } catch (java.io.IOException e) {
             String m = e.getMessage() == null ? "" : e.getMessage();
@@ -439,7 +442,7 @@ public class Sync {
         HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
         try {
             h.setConnectTimeout(8000);
-            h.setReadTimeout(8000);
+            h.setReadTimeout(body != null && body.length() > 100000 ? 60000 : 8000);   // большой файл дольше принимается
             h.setRequestMethod(method);
             h.setRequestProperty("User-Agent", "Peremena");
             h.setRequestProperty("Accept", "application/vnd.github+json");
